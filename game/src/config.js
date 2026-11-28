@@ -1,0 +1,53 @@
+// Tuning for Upfall Isles. One place for the numbers the rest of the game reads, so the world size,
+// the scale of gravity and the shape of a run can be changed here alone.
+export const CONFIG = {
+  seed: 20261128,
+
+  world: { x: 80, y: 64, z: 80 },
+  chunk: 16,
+
+  // how hard the isles pull, and how high a jump is against that pull
+  gravity: 26,
+  jump: 8.6,
+  terminal: 19,
+
+  walkSpeed: 5.2,
+  sprintSpeed: 7.4,
+  groundAccel: 46,
+  airAccel: 15,
+  friction: 14,
+
+  eyeHeight: 1.56,
+  bodyHeight: 1.74,
+  bodyRadius: 0.34,
+  stepHeight: 1.02,
+
+  reach: 6.4,
+  mineCooldown: 0.16,
+  placeCooldown: 0.18,
+
+  lives: 3,
+  shardsNeeded: 6,
+  pickupRange: 2.1,
+
+  voidLow: -10,
+  voidHigh: 76,
+
+  flipCooldown: 0.55,
+  cameraFov: 74,
+
+  // island shapes: the green "over" isle above, the inverted "under" isle below
+  lowerRadius: 27.5,
+  lowerSurfaceY: 18,
+  lowerDepth: 21,
+  upperRadius: 25.5,
+  upperUndersideY: 30,
+  upperThickness: 13,
+
+  colors: {
+    sky: '#0e1730',
+    fog: '#132044',
+    horizon: '#2a3f74',
+    star: '#cfe4ff',
+  },
+};

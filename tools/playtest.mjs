@@ -1,0 +1,170 @@
+// Development tool: plays the real game in headless Chrome over the DevTools protocol and asserts the
+// core loop (start, flip gravity, mine, place, collect a shard, fall into the void, win, restart).
+import { spawn } from 'node:child_process';
+
+const PORT = 8098;
+const DEBUG_PORT = 9334;
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const PROFILE = `${process.env.TEMP || '/tmp'}/upfall-playtest-profile`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFor(fn, timeout = 20000, step = 120) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch {}
+    await sleep(step);
+  }
+  return null;
+}
+
+const results = [];
+function check(name, pass, detail) {
+  results.push({ name, pass, detail });
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+}
+
+async function main() {
+  const server = spawn(process.execPath, ['serve.ts', '--port', String(PORT)], { stdio: 'ignore' });
+  await waitFor(async () => (await fetch(`http://127.0.0.1:${PORT}/index.html`)).ok);
+
+  const chrome = spawn(CHROME, [
+    '--headless=new',
+    `--remote-debugging-port=${DEBUG_PORT}`,
+    `--user-data-dir=${PROFILE}`,
+    '--no-first-run', '--no-default-browser-check',
+    '--hide-scrollbars', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    '--window-size=1280,720', '--force-device-scale-factor=1',
+    'about:blank',
+  ], { stdio: 'ignore' });
+
+  const base = `http://127.0.0.1:${DEBUG_PORT}`;
+  await waitFor(async () => (await fetch(base + '/json/version')).ok, 15000);
+  const list = await (await fetch(base + '/json/list')).json();
+  const page = list.find((t) => t.type === 'page');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+
+  let seq = 0;
+  const pending = new Map();
+  const errors = [];
+  ws.onmessage = (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+    else if (msg.method === 'Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails?.exception?.description || 'exception');
+    else if (msg.method === 'Runtime.consoleAPICalled' && msg.params.type === 'error') errors.push(msg.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
+  };
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = ++seq;
+    pending.set(id, resolve);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+  await send('Page.enable');
+  await send('Runtime.enable');
+  const ev = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    return r.result?.result?.value;
+  };
+  const key = async (code, keyName) => {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', code, key: keyName, windowsVirtualKeyCode: keyName.toUpperCase().charCodeAt(0) });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', code, key: keyName, windowsVirtualKeyCode: keyName.toUpperCase().charCodeAt(0) });
+  };
+
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/index.html` });
+  await waitFor(async () => ev('Boolean(window.__game)'), 25000);
+
+  check('title shown', (await ev('!document.getElementById("screen").classList.contains("hidden") && __game.mode === "title"')), '');
+  await ev('__game.start()');
+  await sleep(200);
+  check('start enters play', (await ev('__game.mode === "playing"')), '');
+  check('spawn on the green isle', (await ev('__game.player.pos.y > 15 && __game.player.pos.y < 26')), String(await ev('__game.player.pos.y')));
+
+  const y0 = await ev('__game.player.pos.y');
+  await key('KeyG', 'g');
+  await sleep(1500);
+  const upState = await ev('JSON.stringify({g: __game.player.gravDir, y: __game.player.pos.y, onGround: __game.player.onGround})');
+  const up = JSON.parse(upState);
+  check('G flips gravity up', up.g === 1, upState);
+  check('falls up to the inverted isle', up.y > y0 + 3, `y ${y0} -> ${up.y}`);
+
+  await key('KeyG', 'g');
+  await sleep(2600);
+  const downState = JSON.parse(await ev('JSON.stringify({g: __game.player.gravDir, y: __game.player.pos.y, onGround: __game.player.onGround, lives: __game.lives})'));
+  check('G flips back down', downState.g === -1, `y ${downState.y}, grounded ${downState.onGround}`);
+  check('lands on a surface both ways', downState.onGround, '');
+
+  // aim at a deck block a step ahead and mine it through the real raycast
+  await ev('__game.player.pos.x = 35.5; __game.player.pos.y = 21; __game.player.pos.z = 45.5; __game.player.pitch = -0.7; __game.player.yaw = 0;');
+  await sleep(150);
+  const target = await ev('JSON.stringify(__game.target)');
+  check('raycast finds a target block', target !== 'null', target);
+  const before = JSON.parse(await ev('JSON.stringify({inv: __game.inventory, target: __game.target})'));
+
+  if (before.target) {
+    const minedId = await ev('__game.target.id');
+    await ev('__game.mineCd = 0; __game.mine();');
+    await sleep(200);
+    const gone = await ev(`__game.world.get(${before.target.x}, ${before.target.y}, ${before.target.z})`);
+    check('mining removes the block', gone === 0, `id ${minedId} -> ${gone}`);
+    const invAfter = await ev(`__game.inventory[${minedId}] ?? 0`);
+    check('mined block goes into inventory', invAfter >= 1, `count ${invAfter}`);
+
+    // place it back with the same hotbar slot: re-aim so the ray finds the block now under the hole
+    await ev('__game.player.pitch = -0.7; __game.player.yaw = 0;');
+    await sleep(250);
+    const slot = await ev('__game.selected');
+    await ev('__game.select(4); __game.placeCd = 0; __game.place();');
+    await sleep(200);
+    const back = await ev(`__game.world.get(${before.target.x}, ${before.target.y}, ${before.target.z})`);
+    check('placing restores a block', back !== 0, `id ${back} (slot ${slot})`);
+  }
+
+  // shard pickup
+  await ev(`(() => { const s = __game.world.shards.find(s => !s.taken); s.taken = false; const px = Math.floor(s.x), pz = Math.floor(s.z); const up = s.isle === 'upper'; const feet = up ? __game.world.ceilingAt(px, pz) : __game.world.lowerTop(px, pz) + 1; __game.player.gravDir = up ? 1 : -1; __game.player.pos.x = s.x; __game.player.pos.y = feet; __game.player.pos.z = s.z; __game.player.vel.y = 0; __game.voidGuard = 99; })()`);
+  await sleep(400);
+  check('shard is collected on touch', (await ev('__game.shards')) >= 1, `shards ${await ev('__game.shards')}`);
+
+  // void fall costs a life
+  const livesBefore = await ev('__game.lives');
+  await ev('__game.voidGuard = 0; __game.player.pos.y = 200;');
+  await sleep(400);
+  const livesAfter = await ev('__game.lives');
+  check('falling into the void costs a life', livesAfter === livesBefore - 1, `${livesBefore} -> ${livesAfter}`);
+  check('respawn at camp', (await ev('__game.player.pos.y > 15 && __game.player.pos.y < 26')), String(await ev('__game.player.pos.y')));
+
+  // win: five home, collect the last one
+  await ev(`(() => { __game.shards = 5; __game.world.shards.forEach((s, i) => { if (i !== 5) s.taken = true; }); const last = __game.world.shards[5]; last.taken = false; const px = Math.floor(last.x), pz = Math.floor(last.z); const up = last.isle === 'upper'; const feet = up ? __game.world.ceilingAt(px, pz) : __game.world.lowerTop(px, pz) + 1; __game.player.gravDir = up ? 1 : -1; __game.player.pos.x = last.x; __game.player.pos.y = feet; __game.player.pos.z = last.z; __game.player.vel.y = 0; __game.voidGuard = 99; })()`);
+  await sleep(400);
+  console.log('  win probe:', await ev('JSON.stringify({shards: __game.shards, winTimer: __game.winTimer, taken: __game.world.shards.map(s=>s.taken), mode: __game.mode, y: __game.player.pos.y})'));
+  await sleep(2200);
+  check('six shards wins the run', (await ev('__game.mode')) === 'won', String(await ev('__game.mode')));
+  check('win screen shows', await ev('!document.getElementById("screen").classList.contains("hidden") && document.body.innerText.includes("UPFALL COMPLETE")'), '');
+
+  await key('KeyR', 'r');
+  await sleep(600);
+  const reset = JSON.parse(await ev('JSON.stringify({mode: __game.mode, shards: __game.shards, lives: __game.lives, beacon: __game.renderer.beaconLit})'));
+  check('R restarts the run', reset.mode === 'playing' && reset.shards === 0 && reset.lives === 3, JSON.stringify(reset));
+
+  // pause
+  await key('Escape', 'Escape');
+  await sleep(300);
+  check('Esc pauses', (await ev('__game.mode')) === 'paused', String(await ev('__game.mode')));
+
+  check('no uncaught js errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+
+  const failed = results.filter((r) => !r.pass).length;
+  console.log(`\n${results.length - failed}/${results.length} checks passed`);
+
+  ws.close();
+  chrome.kill();
+  server.kill();
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
