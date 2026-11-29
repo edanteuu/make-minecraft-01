@@ -1,5 +1,7 @@
 // Development tool: plays the real game in headless Chrome over the DevTools protocol and asserts the
 // core loop (start, flip gravity, mine, place, collect a shard, fall into the void, win, restart).
+// v2 also checks what makes the twist the goal: the gap shard floats out of walking reach, the bridge
+// shard stands on a rock clear of the rim, and a win writes the best time to localStorage.
 import { spawn } from 'node:child_process';
 
 const PORT = 8098;
@@ -127,6 +129,56 @@ async function main() {
   await sleep(400);
   check('shard is collected on touch', (await ev('__game.shards')) >= 1, `shards ${await ev('__game.shards')}`);
 
+  // the two moved shards ask for the twist
+  const gapInfo = JSON.parse(await ev(`(() => {
+    const s = __game.world.shards.find((s) => s.isle === 'gap');
+    const px = Math.round(s.x), pz = Math.round(s.z);
+    let ground = -1;
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      ground = Math.max(ground, __game.world.lowerTop(px + dx, pz + dz));
+    }
+    return JSON.stringify({ y: s.y, ground, clearance: +(s.y - ground).toFixed(1) });
+  })()`));
+  check('gap shard floats out of walking reach', gapInfo.clearance > 3, JSON.stringify(gapInfo));
+
+  // the skill move the twist exists for: stand on the rim under the gap shard, press G, rise through it
+  const grab = await ev(`(() => {
+    const w = __game.world;
+    const s = w.shards.find((s) => s.isle === 'gap');
+    const px = Math.round(s.x), pz = Math.round(s.z);
+    let best = null;
+    for (let r = 0; r <= 4; r++) {
+      for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r], [r, r], [-r, -r]]) {
+        const x = px + dx, z = pz + dz;
+        const t = w.lowerTop(x, z);
+        if (t <= 0) continue;
+        const d = Math.hypot(x + 0.5 - s.x, z + 0.5 - s.z);
+        if (!best || d < best.d) best = { x, z, t, d: +d.toFixed(2) };
+      }
+    }
+    if (!best) return 'no rim column near the gap shard';
+    const p = __game.player;
+    p.gravDir = -1;
+    p.pos.x = best.x + 0.5;
+    p.pos.y = best.t + 1;
+    p.pos.z = best.z + 0.5;
+    p.vel.x = 0; p.vel.y = 0; p.vel.z = 0;
+    p.flipCd = 0;
+    __game.voidGuard = 99;
+    __game.flipGravity();
+    return JSON.stringify({ rim: best, shard: [s.x, s.y, s.z] });
+  })()`);
+  await sleep(1600);
+  check('flipping up from the rim takes the gap shard', await ev(`__game.world.shards.find((s) => s.isle === 'gap').taken`), String(grab));
+
+  const bridgeInfo = JSON.parse(await ev(`(() => {
+    const b = __game.world.bridge;
+    const s = __game.world.shards.find((s) => s.isle === 'bridge');
+    const dist = Math.hypot(b.x - __game.world.sx / 2, b.z - __game.world.sz / 2);
+    return JSON.stringify({ rock: [b.x, b.y, b.z], shard: [s.x, s.y, s.z], rim: b.rim, pastRim: +(dist - b.rim).toFixed(1) });
+  })()`));
+  check('bridge rock stands clear of the rim', bridgeInfo.pastRim > 3.5, JSON.stringify(bridgeInfo));
+
   // void fall costs a life
   const livesBefore = await ev('__game.lives');
   await ev('__game.voidGuard = 0; __game.player.pos.y = 200;');
@@ -142,6 +194,9 @@ async function main() {
   await sleep(2200);
   check('six shards wins the run', (await ev('__game.mode')) === 'won', String(await ev('__game.mode')));
   check('win screen shows', await ev('!document.getElementById("screen").classList.contains("hidden") && document.body.innerText.includes("UPFALL COMPLETE")'), '');
+  const best = await ev(`localStorage.getItem('upfall-best-ms')`);
+  check('a win writes the best time', best !== null && Number(best) > 0, `upfall-best-ms ${best}`);
+  check('win screen reports the record', await ev('document.body.innerText.includes("NEW BEST!")'), '');
 
   await key('KeyR', 'r');
   await sleep(600);

@@ -1,7 +1,14 @@
 // Everything the player reads: shard count, hearts, the gravity arrow, the hotbar, the compass to the
 // nearest shard, the crosshair and the four screens (title, pause, win, lose). Built once in DOM, then
-// only the values that change are touched each frame.
+// only the values that change are touched each frame. v2 shows the saved best time on the title screen
+// and reports a new record on the win screen.
 import { BLOCK, HOTBAR } from './blocks.js';
+
+// 3:42 from 222000 ms — the same shape the run timer uses, for the saved best on the title and win screens.
+function formatBest(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 export class Hud {
   constructor(root, screen, actions = {}) {
@@ -192,14 +199,17 @@ export class Hud {
     this.screen.innerHTML = '';
   }
 
-  showTitle() {
+  showTitle(data = {}) {
+    const best = data.best | 0;
+    const bestText = best > 0 ? formatBest(best) : '';
     this.screen.classList.remove('hidden');
     this.screen.innerHTML = `
       <div class="screen-inner">
-        <div class="kicker">A voxel sandbox with gravity that flips</div>
+        <div class="kicker">Fall up · build the bridge home</div>
         <h1>UPFALL ISLES</h1>
         <p class="lede">Two islands face each other across a sky gap. Six sky-shards are scattered between them, and the camp beacon wants all six.</p>
-        <div class="twist"><b>Press G to fall up.</b> Gravity turns over — you drop through the gap and land on the inverted isle overhead, where its ceiling becomes your floor and the ember ore lives.</div>
+        <div class="twist"><b>Press G to fall up.</b> The flip is how you reach the shards: one floats in the sky gap for a mid-fall catch, one waits on a rock you have to bridge out to — and a bridge you build works in either gravity.</div>
+        <div class="best">${bestText ? `BEST ${bestText} — beat it` : 'NO BEST TIME YET — SET ONE'}</div>
         <div class="controls">
           <div><span class="keycap">W A S D</span> Walk</div>
           <div><span class="keycap">MOUSE</span> Look around</div>
@@ -241,6 +251,7 @@ export class Hud {
           <div>Sky-shards <b>${data.shards} / 6</b></div>
           <div>Lives left <b>${data.lives}</b></div>
           <div>Run time <b>${data.time}</b></div>
+          <div>${data.isBest ? '<b>NEW BEST!</b>' : `Best <b>${data.best ? formatBest(data.best) : '—'}</b>`}</div>
         </div>
         <button class="cta" id="restartBtn" style="margin-top:26px">RESTART (R)</button>
         <div class="foot">Press R to run it again</div>

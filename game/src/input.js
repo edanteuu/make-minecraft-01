@@ -1,6 +1,7 @@
 // Keyboard and mouse. Pointer lock is the game's front door: click to play catches the pointer, Esc
 // gives it back and pauses. Movement axes and look deltas live here; discrete actions are handed to
-// the game through callbacks so this file never needs to know the rules.
+// the game through callbacks so this file never needs to know the rules. v2 rate-limits the wheel, so a
+// trackpad's stream of tiny scrolls advances the hotbar one slot instead of eight.
 export class Input {
   constructor(canvas, handlers = {}) {
     this.canvas = canvas;
@@ -16,6 +17,7 @@ export class Input {
     this.mouseRight = false;
     this.locked = false;
     this.enabled = false;
+    this.lastWheel = 0;
 
     this.bind();
   }
@@ -66,6 +68,9 @@ export class Input {
     canv.addEventListener('wheel', (e) => {
       if (!this.enabled) return;
       e.preventDefault();
+      const now = performance.now();
+      if (now - this.lastWheel < 90) return;
+      this.lastWheel = now;
       this.handlers.onHotbarCycle?.(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
 

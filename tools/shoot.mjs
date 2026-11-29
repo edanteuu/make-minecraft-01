@@ -1,6 +1,8 @@
 // Development tool: takes the entry's screenshots from the running game. It starts serve.ts, launches a
 // dedicated headless Chrome profile, drives the page over the DevTools protocol, waits for the staged
 // scene's window.__shotReady, and writes each frame as a JPEG into screenshots/. Not part of the entry.
+// v2 prints the staged camera and the shard list beside each frame, and warns when a frame is over the
+// gate's 256 KiB limit, so a re-staged shot can be checked without opening the image.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -124,10 +126,15 @@ async function main() {
     writeFileSync(join(ROOT, 'screenshots', shot.name), buf);
     console.log(`${shot.name}: ${buf.length} bytes, ${errors.length ? 'errors: ' + errors.join(' | ') : 'no js errors'}`);
     const info = await send('Runtime.evaluate', {
-      expression: 'JSON.stringify({w: innerWidth, h: innerHeight, shot: window.__shotMode, mode: window.__game?.mode, err: window.__lastError || null})',
+      expression: `JSON.stringify({w: innerWidth, h: innerHeight, shot: window.__shotMode, mode: window.__game?.mode,
+        cam: window.__game ? [__game.renderer.camera.position.x.toFixed(1), __game.renderer.camera.position.y.toFixed(1), __game.renderer.camera.position.z.toFixed(1)] : null,
+        player: window.__game ? [__game.player.pos.x.toFixed(1), __game.player.pos.y.toFixed(1), __game.player.pos.z.toFixed(1)] : null,
+        shards: window.__game ? __game.world.shards.map((s) => s.isle + (s.taken ? '(t)' : '') + '@' + s.x.toFixed(0) + ',' + s.y.toFixed(0) + ',' + s.z.toFixed(0)) : null,
+        err: window.__lastError || null})`,
       returnByValue: true,
     });
     console.log('  page:', info.result?.result?.value);
+    if (buf.length > 262144) console.error(`  ${shot.name}: over the 256 KiB screenshot limit (${buf.length} bytes)`);
   }
 
   ws.close();

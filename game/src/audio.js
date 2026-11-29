@@ -1,6 +1,7 @@
 // Every sound in Upfall Isles is made here with WebAudio: no audio files, no samples, just oscillators
 // and shaped noise. Break and place give a soft wooden thock, shards chime, the flip whooshes, the void
 // stings low, the beacon answers with a rising jingle and the last life gets a short, sour fall.
+// v2 adds best(): a small four-note flourish for a run that beats the record in localStorage.
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -110,6 +111,13 @@ export class Sound {
     notes.forEach((f, i) => this.tone({ freq: f, dur: 0.9, type: 'sine', gain: 0.13, delay: i * 0.11 }));
     notes.forEach((f, i) => this.tone({ freq: f * 2, dur: 0.6, type: 'triangle', gain: 0.04, delay: i * 0.11 }));
     this.tone({ freq: 262, dur: 1.8, type: 'triangle', gain: 0.08, delay: 0.1 });
+  }
+
+  // A record run: two bright rising pairs over the win chord, kept short so it never steps on win().
+  best() {
+    const notes = [1047, 1319, 1568, 2093];
+    notes.forEach((f, i) => this.tone({ freq: f, dur: 0.42, type: 'triangle', gain: 0.1, delay: 0.18 + i * 0.09 }));
+    this.tone({ freq: 523, dur: 0.9, type: 'sine', gain: 0.06, delay: 0.22 });
   }
 
   lose() {

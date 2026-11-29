@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Upfall Isles — a voxel sandbox where gravity flips</title>
+<title>Upfall Isles — fall up, build the bridge home</title>
+<meta name="description" content="A first-person voxel sandbox on two facing sky islands: press G to fall up, catch the shard in the gap, and bridge out to the one over the void." />
 <style>
   :root{
     --ink:#eef4ff; --dim:#9db0d4; --faint:#6d7f9f;
@@ -57,6 +58,7 @@
     filter:drop-shadow(0 0 5px rgba(111,242,220,.8))}
   #compassText{font-size:13px;font-weight:600;color:#dce9ff;white-space:nowrap}
   #compassText span{color:var(--cyan);font-weight:800}
+  #compassText i{font-style:normal;color:var(--gold);font-weight:700}
 
   #hotbar{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:8px}
   .slot{width:82px;height:86px;padding:7px 8px 6px;border-radius:12px;background:rgba(8,13,26,.7);
@@ -100,7 +102,8 @@
     background:linear-gradient(90deg,rgba(183,155,255,.14),rgba(111,242,220,.12));
     border:1px solid rgba(183,155,255,.34);font-size:14.5px;line-height:1.45;color:#e6eeff}
   .twist b{color:var(--gold)}
-  .controls{margin:22px auto 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 14px;
+  .best{margin:14px auto 0;font-size:12.5px;font-weight:800;letter-spacing:.24em;text-transform:uppercase;color:var(--gold)}
+  .controls{margin:16px auto 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px 14px;
     max-width:900px;font-size:12.5px;color:#bfd0ee}
   .controls div{background:rgba(255,255,255,.045);border:1px solid rgba(140,180,255,.13);
     border-radius:9px;padding:8px 10px;display:flex;gap:9px;align-items:center;justify-content:flex-start}

@@ -1,5 +1,7 @@
 // Boot and the round loop: title, play, pause, win, lose. This file owns the rules — shards, lives, the
 // beacon, mining and placing — while world.js, player.js, render.js, hud.js and audio.js own the parts.
+// v2 also owns the record: the fastest win is kept in localStorage (upfall-best-ms) and shown on the
+// title screen and the win screen, so a finished run leaves a number to chase.
 import { CONFIG } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -13,6 +15,31 @@ import { applyShot } from './shots.js';
 const params = new URLSearchParams(location.search);
 const SHOT = params.get('shot');
 const SHOT_SEED = Number(params.get('seed') || CONFIG.seed);
+
+const BEST_KEY = 'upfall-best-ms';
+
+// Fastest win so far, in milliseconds; 0 when this browser has never finished a run.
+function readBestMs() {
+  try {
+    const v = Number(localStorage.getItem(BEST_KEY));
+    return Number.isFinite(v) && v > 0 ? v : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBestMs(ms) {
+  try {
+    localStorage.setItem(BEST_KEY, String(Math.round(ms)));
+  } catch {
+    // a browser with storage blocked still plays; the record just does not stick
+  }
+}
+
+function formatMs(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 // Walk a ray through the voxel grid and stop at the first block the eye can see. Returns the block and
 // the face it was entered through, so placing can put a block against that face.
@@ -96,6 +123,7 @@ class Game {
     this.mode = 'title';
     this.shards = 0;
     this.lives = CONFIG.lives;
+    this.bestMs = readBestMs();
     this.elapsed = 0;
     this.selected = 3;
     this.inventory = { ...STARTING_KIT };
@@ -109,7 +137,7 @@ class Game {
     this.shotReadySent = false;
 
     this.hud.setVisible(false);
-    this.hud.showTitle();
+    this.hud.showTitle({ best: this.bestMs });
     this.loop = this.loop.bind(this);
     this.last = performance.now();
 
@@ -135,7 +163,7 @@ class Game {
     this.input.enabled = true;
     this.renderer.clearCamera();
     this.input.requestLock();
-    this.hud.toast('Press G to fall up to the inverted isle', 2600);
+    this.hud.toast('G falls up — one shard floats in the sky gap', 2800);
   }
 
   pause() {
@@ -343,7 +371,9 @@ class Game {
     const deg = (Math.atan2(dx, -dz) * 180) / Math.PI;
     const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
     const dir = dirs[Math.round(((deg + 360) % 360) / 45) % 8];
-    return { text: `nearest shard <span>${Math.round(bestD)}m ${dir}</span>`, angle };
+    // the two moved shards get a one-word hint, so the compass teaches the twist as well as pointing
+    const hint = best.isle === 'gap' ? ' · flip up' : best.isle === 'bridge' ? ' · bridge out' : '';
+    return { text: `nearest shard <span>${Math.round(bestD)}m ${dir}</span>${hint ? `<i>${hint}</i>` : ''}`, angle };
   }
 
   loop(now) {
@@ -370,7 +400,9 @@ class Game {
       this.voidGuard = Math.max(0, this.voidGuard - dt);
       const events = [];
       this.input.sample();
-      this.player.update(dt, this.input, events);
+      // a staged screenshot can hold the body still (the flip shot hangs in the open gap, where
+      // gravity would otherwise carry it up out of frame before the shutter)
+      if (!this.shotHold) this.player.update(dt, this.input, events);
 
       for (const ev of events) {
         if (ev.type === 'flip') {
@@ -389,6 +421,11 @@ class Game {
           if (this.voidGuard <= 0) this.loseLife();
         } else if (ev.type === 'jump') {
           this.audio.jump();
+        } else if (ev.type === 'land') {
+          if (ev.speed > 5) {
+            this.audio.land();
+            if (ev.speed > 15) this.hud.flash();
+          }
         }
       }
 
@@ -417,7 +454,14 @@ class Game {
           this.input.enabled = false;
           this.input.releaseLock();
           this.hud.setVisible(false);
-          this.hud.showWin({ shards: this.shards, lives: this.lives, time: this.timeText() });
+          const ms = Math.round(this.elapsed * 1000);
+          const isBest = this.bestMs <= 0 || ms < this.bestMs;
+          if (isBest) {
+            this.bestMs = ms;
+            saveBestMs(ms);
+          }
+          this.hud.showWin({ shards: this.shards, lives: this.lives, time: this.timeText(), best: this.bestMs, isBest });
+          if (isBest) this.audio.best();
         }
       }
     } else if (this.mode === 'title') {

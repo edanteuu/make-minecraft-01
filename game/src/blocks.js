@@ -1,5 +1,6 @@
 // The block palette of Upfall Isles. Nothing here borrows a name, colour scheme or texture from any
 // other game: every block is a flat colour with three face shades, lit by the isles' own two lights.
+// v2 adds Canopyleaf, a green darker than the moss, for the tree crowns and the low bushes.
 export const B = {
   AIR: 0,
   MOSS: 1,
@@ -13,6 +14,7 @@ export const B = {
   PAD: 9,
   ASHBRICK: 10,
   ROOT: 11,
+  LEAF: 12,
 };
 
 function shade(hex, mul) {
@@ -53,6 +55,7 @@ export const BLOCKS = [
   make(B.PAD, 'pad', 'Turnpad', '#c9a6ff', '#a07ae8', '#7d59c4', { emissive: true, light: 1, mineable: false }),
   make(B.ASHBRICK, 'ashbrick', 'Ashbrick', '#9ea3b4', '#82879a', '#686d80'),
   make(B.ROOT, 'root', 'Hangroot', '#6d5238', '#55402b', '#41301f', { mineable: false }),
+  make(B.LEAF, 'leaf', 'Canopyleaf', '#3d8a32', '#2f7028', '#22541d'),
 ];
 
 const byId = new Map();

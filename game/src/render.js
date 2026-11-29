@@ -23,7 +23,7 @@ export class Renderer3D {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(new THREE.Color(CONFIG.colors.fog), 62, 205);
+    this.scene.fog = new THREE.Fog(new THREE.Color(CONFIG.colors.fog), 66, 210);
     this.camera = new THREE.PerspectiveCamera(CONFIG.cameraFov, 1, 0.08, 420);
     this.camera.up.set(0, 1, 0);
     this.freeCam = null;
@@ -95,16 +95,21 @@ export class Renderer3D {
   }
 
   buildLights() {
-    const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x4a4260, 0.5);
+    const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x4a4260, 0.52);
     this.scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b4, 0.8);
     sun.position.set(46, 74, 30);
     this.scene.add(sun);
     // a cool fill from underneath, so the inverted isle's ceiling is readable rock rather than a void
-    const fill = new THREE.DirectionalLight(0x8fb0ff, 0.95);
+    // (v2 lifts it: when you flip, the underside has to read as the rich side, not a dark floor)
+    const fill = new THREE.DirectionalLight(0x9cbaff, 1.18);
     fill.position.set(-30, -46, -24);
     this.scene.add(fill);
-    this.scene.add(new THREE.AmbientLight(0x33405e, 0.45));
+    // a warm low bounce from the ember ore, which keeps the belly of the inverted isle from going flat
+    const emberBounce = new THREE.DirectionalLight(0xffb073, 0.3);
+    emberBounce.position.set(22, -40, 18);
+    this.scene.add(emberBounce);
+    this.scene.add(new THREE.AmbientLight(0x3b4868, 0.6));
   }
 
   buildHighlight() {

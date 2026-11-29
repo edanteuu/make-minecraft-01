@@ -1,6 +1,7 @@
 // Development static server for game/ (Node 22, standard library only). It is not part of the entry:
 // the game is static files and plays from any static file host. `node serve.ts` puts it on
-// http://localhost:8080, or on another port with `node serve.ts --port 8081`.
+// http://localhost:8080, or on another port with `node serve.ts --port 8081`. v2 names the path it
+// could not find in the 404 body, so a mistyped module in index.html is obvious in the console.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -50,7 +51,7 @@ const server = createServer((req, res) => {
     if (!info.isFile()) throw new Error('not a file');
     size = info.size;
   } catch {
-    res.writeHead(404).end('not found');
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end(`not found: ${pathname}`);
     return;
   }
 

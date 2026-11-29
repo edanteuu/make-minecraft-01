@@ -1,5 +1,6 @@
 // Seeded randomness. Everything the world is made of comes from these functions, so the same seed
 // always builds the same two isles, the same shard nooks and the same ore veins.
+// v2 adds randRange, the helper the prop scatterers use so their radii and heights read as ranges.
 
 export function makeRng(seed) {
   let a = seed >>> 0;
@@ -58,6 +59,11 @@ export function fbm2(x, z, seed = 0, octaves = 3) {
     fz *= 1.97;
   }
   return sum / norm;
+}
+
+// A uniform value in [lo, hi) from a generator this module made.
+export function randRange(rng, lo, hi) {
+  return lo + rng() * (hi - lo);
 }
 
 export function pick(rng, list) {

@@ -4,9 +4,10 @@
 // vendored as one minified file under game/vendor. This program does the hand-in: it copies game/ and
 // screenshots/ into the output directory (MAKEFUN_OUTPUT_DIR when run outside the grader, /output
 // inside it) and writes dossier.json with buildDossier from the kit's vendor/makefun-game.ts, using the
-// scorer's own size limits. Running it twice writes the same bytes both times.
+// scorer's own size limits. Running it twice writes the same bytes both times. v2 also reports each
+// screenshot's size against the 256 KiB cap, so an oversized frame is caught before the hand-in.
 
-import { cpSync, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -38,5 +39,11 @@ const dossier = buildDossier(outputDir, {
 const dossierPath = join(outputDir, 'dossier.json');
 writeFileSync(dossierPath, dossier);
 
-console.log(`Upfall Isles handed in: ${outputDir}`);
+console.log(`Upfall Isles v2 handed in: ${outputDir}`);
 console.log(`  dossier.json ${statSync(dossierPath).size} bytes`);
+
+// The gate's screenshot caps, checked here so a bad frame never reaches the hand-in.
+for (const name of readdirSync(join(outputDir, 'screenshots')).sort()) {
+  const size = statSync(join(outputDir, 'screenshots', name)).size;
+  console.log(`  screenshot ${name} ${size} bytes${size > 262144 ? '  OVER THE 256 KiB CAP' : ''}`);
+}

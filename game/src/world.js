@@ -2,9 +2,15 @@
 // other across a sky gap. The lower island is a normal green-topped isle; the upper island is the
 // inverted one, its flat underside a walkable ceiling once gravity is turned around. Also placed here:
 // the camp and its beacon, the two turnpads, the shard nooks, the cave and the ore veins.
+//
+// v2 decorates the isles so they read as places rather than a plain: groves of trees with darker leaf
+// canopies, bushes and glowflowers, a pale pond, boulders and rock outcrops, and a far livelier
+// underside of hanging roots, stalactites and ember clusters. Two shards moved out of the ordinary
+// nooks: one floats in the open sky gap (a flip is the only way to it) and one stands on a rock over
+// the void (a bridge is the only way to it).
 import { CONFIG } from './config.js';
 import { B } from './blocks.js';
-import { hash3, fbm2 } from './random.js';
+import { hash3, fbm2, makeRng, randRange } from './random.js';
 
 export class World {
   constructor(seed) {
@@ -18,6 +24,11 @@ export class World {
     this.camp = { x: 0, y: 0, z: 0 };
     this.beacon = { x: 0, y: 0, z: 0 };
     this.spawn = { x: 0, y: 0, z: 0, yaw: 0 };
+    this.caveMouth = null;
+    this.trees = [];
+    this.pond = null;
+    this.bridge = null;
+    this.keepClear = [];
     this.generate();
     this.initial = this.data.slice();
   }
@@ -40,6 +51,13 @@ export class World {
     this.data[this.idx(x, y, z)] = id;
   }
 
+  // Write only over open air, so a prop can never cut into terrain that is already there.
+  setAir(x, y, z, id) {
+    if (this.get(x, y, z) !== B.AIR) return false;
+    this.set(x, y, z, id);
+    return true;
+  }
+
   solidAt(x, y, z) {
     const id = this.get(x, y, z);
     if (!id) return false;
@@ -55,10 +73,13 @@ export class World {
   }
 
   // Highest solid block below the sky gap: the surface of the green lower isle, not the crown of the
-  // inverted one overhead. Everything built at ground level uses this probe.
+  // inverted one overhead. Everything built at ground level uses this probe. The scan starts just
+  // under the inverted isle's underside so the taller hills of v2 are still found whole, and it steps
+  // past the props (roots, leaves) so a tree overhead never reads as ground.
   lowerTop(x, z) {
-    for (let y = CONFIG.upperUndersideY - 6; y >= 0; y--) {
-      if (this.solidAt(x, y, z)) return y;
+    for (let y = CONFIG.upperUndersideY - 3; y >= 0; y--) {
+      const id = this.get(x, y, z);
+      if (id && id !== B.ROOT && id !== B.LEAF) return y;
     }
     return -1;
   }
@@ -71,6 +92,7 @@ export class World {
     this.buildCamp();
     this.placeShards();
     this.placePads();
+    this.decorate();
   }
 
   // ---- the island you start on: green top, deep underside tapering to a point --------------------
@@ -91,7 +113,8 @@ export class World {
         const t = Math.min(1, d / r);
         const hills = fbm2(x * 0.062, z * 0.062, this.seed + 1, 4);
         const ridge = Math.pow(1 - t, 1.4);
-        const surface = Math.round(CONFIG.lowerSurfaceY + (hills - 0.5) * 5.4 + ridge * 1.8);
+        // v2 hills: roughly twice the old swing, so the green isle has slopes you can see from camp
+        const surface = Math.round(CONFIG.lowerSurfaceY + (hills - 0.5) * CONFIG.hillAmp + ridge * CONFIG.hillLift);
         const bottom = Math.round(surface - (4 + CONFIG.lowerDepth * (1 - t * t)));
         for (let y = Math.max(1, bottom); y <= surface; y++) {
           let id = B.SLATE;
@@ -132,24 +155,15 @@ export class World {
         }
       }
     }
-    // hanging roots under the ceiling: a little silhouette, kept away from the walk lines
-    for (let i = 0; i < 18; i++) {
-      const a = i * 2.39996;
-      const rad = 11 + (i % 7) * 2.1;
-      const x = Math.round(cx + Math.cos(a) * rad);
-      const z = Math.round(cz + Math.sin(a) * rad);
-      const floor = this.ceilingAt(x, z);
-      if (floor < 0) continue;
-      const len = 2;
-      for (let k = 1; k <= len; k++) this.set(x, floor - k, z, B.ROOT);
-    }
   }
 
-  // Lowest solid block of the upper island over a column, or -1.
+  // Lowest solid block of the upper island over a column, or -1. Hanging roots and leaves are skipped:
+  // only the rock of the ceiling counts, so the props grown under it never move the probe.
   ceilingAt(x, z) {
     const start = CONFIG.upperUndersideY - 4;
     for (let y = start; y < this.sy; y++) {
-      if (this.solidAt(x, y, z)) return y;
+      const id = this.get(x, y, z);
+      if (id && id !== B.ROOT && id !== B.LEAF) return y;
     }
     return -1;
   }
@@ -189,6 +203,7 @@ export class World {
     // chamber
     carve(ex - 12, mouthY - 9, ez - 10, 6.2, 3.4, 5.4);
     this.cave = { x: ex - 12, y: mouthY - 9, z: ez - 10 };
+    this.caveMouth = { x: ex, y: mouthY, z: ez };
   }
 
   // ---- ore: veins in the deep rock, and ember flush in the ceiling of the upper island ----------
@@ -211,17 +226,19 @@ export class World {
         }
       }
     }
-    // ember set into the ceiling, so the underside reads as the rich side from below
+    // ember set into the ceiling, so the underside reads as the rich side from below (v2: denser
+    // clusters, and a wider band of the ceiling carrying them)
     const fl = CONFIG.upperUndersideY;
-    for (let x = 8; x < sx - 8; x++) {
-      for (let z = 8; z < sz - 8; z++) {
+    for (let x = 6; x < sx - 6; x++) {
+      for (let z = 6; z < sz - 6; z++) {
         const floor = this.ceilingAt(x, z);
         if (floor < 0 || floor > fl + 2) continue;
         const h = hash3(x, z, floor, this.seed + 91);
-        if (h < 0.05) {
+        if (h < 0.085) {
           this.set(x, floor, z, B.EMBER);
-          if (hash3(x, z, floor, this.seed + 92) < 0.4) this.set(x, floor + 1, z, B.EMBER);
-        } else if (h > 0.988) {
+          if (hash3(x, z, floor, this.seed + 92) < 0.5) this.set(x, floor + 1, z, B.EMBER);
+          if (hash3(x, z, floor, this.seed + 93) < 0.35) this.set(x + 1, floor, z, B.EMBER);
+        } else if (h > 0.982) {
           this.set(x, floor, z, B.GLOW);
         }
       }
@@ -282,12 +299,13 @@ export class World {
     this.spawn = { x: campX + 0.5, y: deckY + 1, z: campZ + 0.5, yaw: 2.3 };
   }
 
-  // ---- six shards: three out on the green isle, three under the inverted isle's ceiling ---------
+  // ---- six shards: one on the green isle, three under the inverted isle, and two that ask for the
+  // twist — one floating in the sky gap, one on a rock out past the rim --------------------------
   placeShards() {
     const cx = this.sx / 2;
     const cz = this.sz / 2;
 
-    const groundAngles = [0.55, 3.7, 5.25];
+    const groundAngles = [0.55];
     groundAngles.forEach((a, i) => {
       const rad = 16 + i * 1.6;
       const x = Math.round(cx + Math.cos(a) * rad);
@@ -314,6 +332,68 @@ export class World {
         if (hash3(x + ox, floor, z + oz, this.seed + 7) < 0.75) this.set(x + ox, floor, z + oz, B.EMBER);
       }
     });
+
+    this.placeGapShard();
+    this.placeBridgeShard();
+  }
+
+  // One shard floats in the open sky between the two isles, just past the green rim. Walking off the
+  // edge and flipping sends you up through it; a bridge out and a flip underneath does the same.
+  placeGapShard() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    let found = null;
+    for (let i = 0; i < 40 && !found; i++) {
+      const a = 1.95 + (i % 16) * 0.052;
+      for (let r = 24; r <= 36; r++) {
+        const x = Math.round(cx + Math.cos(a) * r);
+        const z = Math.round(cz + Math.sin(a) * r);
+        if (!this.inside(x, 1, z)) continue;
+        if (this.lowerTop(x, z) > 0) continue; // still over the green isle
+        if (this.ceilingAt(x, z) >= 0) continue; // the inverted isle is overhead
+        found = { x, z, r, a, top: this.lowerTop(Math.round(cx + Math.cos(a) * (r - 2)), Math.round(cz + Math.sin(a) * (r - 2))) };
+        break;
+      }
+    }
+    if (!found) return;
+    const rimTop = found.top > 0 ? found.top : CONFIG.lowerSurfaceY;
+    const y = Math.round((rimTop + CONFIG.upperUndersideY) / 2);
+    this.gapShard = { x: found.x + 0.5, y, z: found.z + 0.5 };
+    this.shards.push({ x: found.x + 0.5, y, z: found.z + 0.5, isle: 'gap', taken: false, dx: found.x, dy: y - 1, dz: found.z });
+  }
+
+  // One shard stands on a small blueslate rock five blocks out over the void, in sight of the camp.
+  // The only way across is to place blocks: a bridge you build works in either gravity.
+  placeBridgeShard() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    const a = 2.62;
+    let rim = null;
+    for (let r = 34; r >= 16; r--) {
+      const x = Math.round(cx + Math.cos(a) * r);
+      const z = Math.round(cz + Math.sin(a) * r);
+      const top = this.lowerTop(x, z);
+      if (top > 0) {
+        rim = { x, z, r, top };
+        break;
+      }
+    }
+    if (!rim) return;
+    const gx = Math.round(cx + Math.cos(a) * (rim.r + 5.5));
+    const gz = Math.round(cz + Math.sin(a) * (rim.r + 5.5));
+    const y = rim.top;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        this.set(gx + dx, y, gz + dz, B.SLATE);
+        this.set(gx + dx, y - 1, gz + dz, B.SLATE);
+      }
+    }
+    // a warm note under the slab and a lamp on the far corner, so the rock reads from the camp
+    this.set(gx, y - 2, gz, B.EMBER);
+    this.set(gx - 1, y + 1, gz - 1, B.GLOW);
+    this.set(gx, y + 1, gz, B.SKYGLASS);
+    this.bridge = { x: gx + 0.5, y: y + 1, z: gz + 0.5, rim: rim.r };
+    this.shards.push({ x: gx + 0.5, y: y + 2.6, z: gz + 0.5, isle: 'bridge', taken: false, dx: gx, dy: y + 1, dz: gz });
   }
 
   placePads() {
@@ -340,6 +420,223 @@ export class World {
         this.pads.push({ x: ceilX + dx, y: floor, z: ceilZ + dz, isle: 'upper' });
       }
     }
+  }
+
+  // ---- decoration: everything that makes the two isles feel inhabited ---------------------------
+  decorate() {
+    this.keepClear = [
+      { x: this.camp.x + 0.5, z: this.camp.z + 0.5, r: 5.5 },
+      { x: this.beacon.x, z: this.beacon.z, r: 3.5 },
+      { x: this.spawn.x, z: this.spawn.z, r: 4 },
+    ];
+    for (const p of this.pads) this.keepClear.push({ x: p.x + 0.5, z: p.z + 0.5, r: 2.6 });
+    for (const s of this.shards) this.keepClear.push({ x: s.x, z: s.z, r: 3.2 });
+    if (this.caveMouth) this.keepClear.push({ x: this.caveMouth.x + 0.5, z: this.caveMouth.z + 0.5, r: 3 });
+
+    this.plantPond();
+    this.growTrees();
+    this.scatterShrubs();
+    this.raiseBoulders();
+    this.dressCeiling();
+  }
+
+  clearOfSpots(x, z, extra = 0) {
+    for (const s of this.keepClear) {
+      if (Math.hypot(x + 0.5 - s.x, z + 0.5 - s.z) < s.r + extra) return false;
+    }
+    return true;
+  }
+
+  // A shallow pale pond: three by five, one block down, its bed of Palewater read from the rim. The
+  // site is searched across the green isle so the pond never lands on the camp, a pad or a nook.
+  plantPond() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    let px = 0;
+    let pz = 0;
+    let top = -1;
+    let site = null;
+    for (let i = 0; i < 60 && !site; i++) {
+      const a = i * 0.71;
+      const rad = 10 + (i % 7) * 1.6;
+      px = Math.round(cx + Math.cos(a) * rad);
+      pz = Math.round(cz + Math.sin(a) * rad);
+      top = -1;
+      let ok = true;
+      for (let dx = 0; dx < 3 && ok; dx++) {
+        for (let dz = 0; dz < 5; dz++) {
+          if (!this.clearOfSpots(px + dx, pz + dz, 0.4)) { ok = false; break; }
+          const t = this.lowerTop(px + dx, pz + dz);
+          if (t < 8) { ok = false; break; }
+          top = Math.max(top, t);
+        }
+      }
+      if (ok) site = { px, pz, top };
+    }
+    if (!site) return;
+    for (let dx = 0; dx < 3; dx++) {
+      for (let dz = 0; dz < 5; dz++) {
+        for (let y = top + 1; y <= top + 3; y++) this.set(px + dx, y, pz + dz, B.AIR);
+        this.set(px + dx, top, pz + dz, B.AIR);
+        this.set(px + dx, top - 1, pz + dz, B.CHALK);
+        if (this.get(px + dx, top - 2, pz + dz) === B.AIR) this.set(px + dx, top - 2, pz + dz, B.CHALK);
+      }
+    }
+    this.pond = { x: px + 1.5, y: top, z: pz + 2.5 };
+  }
+
+  // Ten to fourteen trees: a hangroot trunk under a canopy of darker leaf blocks.
+  growTrees() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    const rng = makeRng(this.seed ^ 0x51f3a7);
+    let planted = 0;
+    for (let tries = 0; tries < 240 && planted < CONFIG.treeCount; tries++) {
+      const a = randRange(rng, 0, Math.PI * 2);
+      const rad = randRange(rng, 7.5, 21.5);
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      if (!this.inside(x, 1, z)) continue;
+      const top = this.lowerTop(x, z);
+      if (top < 8 || top > 21) continue;
+      if (!this.clearOfSpots(x, z, 1.2)) continue;
+
+      let level = true;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (Math.abs(this.lowerTop(x + dx, z + dz) - top) > 1) level = false;
+      }
+      if (!level) continue;
+
+      const h = 3 + Math.floor(rng() * 3);
+      const ceil = this.ceilingAt(x, z);
+      if (ceil > 0 && ceil - (top + h + 2) < 1) continue;
+
+      for (let k = 1; k <= h; k++) this.setAir(x, top + k, z, B.ROOT);
+      for (let k = h - 1; k <= h + 1; k++) {
+        const ring = k === h + 1 ? 0 : 1;
+        for (let dx = -ring; dx <= ring; dx++) {
+          for (let dz = -ring; dz <= ring; dz++) {
+            if (dx === 0 && dz === 0) continue;
+            if (ring === 1 && dx !== 0 && dz !== 0 && hash3(x + dx, k, z + dz, this.seed + 5) < 0.55) continue;
+            this.setAir(x + dx, top + k, z + dz, B.LEAF);
+          }
+        }
+      }
+      this.setAir(x, top + h + 2, z, B.LEAF);
+      this.trees.push({ x, z, top, h });
+      planted++;
+    }
+    this.treeCount = planted;
+  }
+
+  // Low bushes and the odd glowflower, scattered over the green isle's slopes.
+  scatterShrubs() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    const rng = makeRng(this.seed ^ 0x2bd91c);
+    let bushes = 0;
+    let flowers = 0;
+    for (let tries = 0; tries < 700 && (bushes < 26 || flowers < 9); tries++) {
+      const a = randRange(rng, 0, Math.PI * 2);
+      const rad = randRange(rng, 5, 26);
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      if (!this.inside(x, 1, z) || !this.clearOfSpots(x, z, 0.5)) continue;
+      const top = this.lowerTop(x, z);
+      if (top < 6 || top > 23) continue;
+      if (this.get(x, top + 1, z) !== B.AIR) continue;
+      if (rng() < 0.75) {
+        if (bushes >= 26) continue;
+        this.set(x, top + 1, z, B.LEAF);
+        if (rng() < 0.35) this.setAir(x + 1, top + 1, z, B.LEAF);
+        bushes++;
+      } else {
+        if (flowers >= 9) continue;
+        const tall = rng() < 0.45 ? 2 : 1;
+        for (let k = 1; k < tall; k++) this.setAir(x, top + k, z, B.ROOT);
+        this.set(x, top + tall, z, B.GLOW);
+        flowers++;
+      }
+    }
+    this.shrubCount = bushes;
+    this.flowerCount = flowers;
+  }
+
+  // Three or four boulders of blueslate, dropped where the ground is open.
+  raiseBoulders() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    const rng = makeRng(this.seed ^ 0x6f10b3);
+    let made = 0;
+    for (let tries = 0; tries < 260 && made < 4; tries++) {
+      const a = randRange(rng, 0, Math.PI * 2);
+      const rad = randRange(rng, 8, 23);
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      if (!this.inside(x, 1, z) || !this.clearOfSpots(x, z, 1.5)) continue;
+      const top = this.lowerTop(x, z);
+      if (top < 8) continue;
+      const tall = 2 + Math.floor(rng() * 2);
+      for (let dx = 0; dx <= 1; dx++) {
+        for (let dz = 0; dz <= 1; dz++) {
+          if (dx === 1 && dz === 1 && rng() < 0.5) continue;
+          for (let k = 1; k <= tall; k++) this.setAir(x + dx, top + k, z + dz, B.SLATE);
+        }
+      }
+      made++;
+    }
+    this.boulderCount = made;
+  }
+
+  // The underside from below: twice the hanging roots, short stalactites, glowing flowers flush in the
+  // rock and a scatter of gloom patches so the ceiling stops reading as flat dark slate.
+  dressCeiling() {
+    const cx = this.sx / 2;
+    const cz = this.sz / 2;
+    const rng = makeRng(this.seed ^ 0x77c31d);
+
+    // hanging roots, kept off the shard nooks and the ceiling turnpad
+    let roots = 0;
+    for (let i = 0; i < 90 && roots < 36; i++) {
+      const a = i * 2.39996 + rng() * 0.2;
+      const rad = 5 + (i % 11) * 1.9;
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      const floor = this.ceilingAt(x, z);
+      if (floor < 0 || !this.clearOfSpots(x, z, -0.6)) continue;
+      const len = 2 + (i % 3 === 0 ? 1 : 0);
+      for (let k = 1; k <= len; k++) this.setAir(x, floor - k, z, B.ROOT);
+      roots++;
+    }
+
+    // short stalactites of blueslate, jagged enough to break the flat roof line
+    let spikes = 0;
+    for (let i = 0; i < 120 && spikes < 14; i++) {
+      const a = randRange(rng, 0, Math.PI * 2);
+      const rad = randRange(rng, 6, 22);
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      const floor = this.ceilingAt(x, z);
+      if (floor < 0 || !this.clearOfSpots(x, z, 0.4)) continue;
+      const len = 2 + Math.floor(rng() * 2);
+      for (let k = 1; k <= len; k++) this.setAir(x, floor - k, z, B.SLATE);
+      spikes++;
+    }
+
+    // glowmoss flush in the underside, so the rich side is visible from the green isle too
+    let glowPatches = 0;
+    for (let i = 0; i < 220 && glowPatches < 26; i++) {
+      const a = randRange(rng, 0, Math.PI * 2);
+      const rad = randRange(rng, 4, 23);
+      const x = Math.round(cx + Math.cos(a) * rad);
+      const z = Math.round(cz + Math.sin(a) * rad);
+      const floor = this.ceilingAt(x, z);
+      if (floor < 0 || !this.clearOfSpots(x, z, 0.2)) continue;
+      if (this.get(x, floor, z) !== B.SLATE) continue;
+      this.set(x, floor, z, B.GLOW);
+      glowPatches++;
+    }
+    this.ceilingCounts = { roots, spikes, glowPatches };
   }
 
   reset() {

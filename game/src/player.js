@@ -1,6 +1,7 @@
 // Movement and physics for the player. The important trick: the body's up is always opposite gravity,
 // so the same collision code walks the green isle's floor and the inverted isle's ceiling without a
-// special case. Also here: the void check, step-up, turnpads and shard pickup.
+// special case. Also here: the void check, step-up, turnpads and shard pickup — and a 'land' event
+// carrying the impact speed, so a hard arrival gets its own thud.
 import { CONFIG } from './config.js';
 import { B } from './blocks.js';
 
@@ -237,6 +238,8 @@ export class Player {
     if (this.vel.y < -CONFIG.terminal) this.vel.y = -CONFIG.terminal;
 
     // --- integrate with small substeps so a fast fall never tunnels through a block ---------------
+    const wasGround = this.onGround;
+    const impact = Math.abs(this.vel.y);
     this.onGround = false;
     const dist = Math.max(Math.abs(this.vel.x), Math.abs(this.vel.y), Math.abs(this.vel.z)) * dt;
     const steps = Math.max(1, Math.ceil(dist / 0.24));
@@ -259,6 +262,7 @@ export class Player {
     if (this.onGround) {
       const hspeed = Math.hypot(this.vel.x, this.vel.z);
       this.bob += hspeed * dt * 2.1;
+      if (!wasGround) events.push({ type: 'land', speed: impact });
     }
 
     // --- turnpads --------------------------------------------------------------------------------

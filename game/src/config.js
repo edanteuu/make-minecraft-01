@@ -36,9 +36,13 @@ export const CONFIG = {
   flipCooldown: 0.55,
   cameraFov: 74,
 
-  // island shapes: the green "over" isle above, the inverted "under" isle below
+  // island shapes: the green "over" isle above, the inverted "under" isle below. v2 raises the hills
+  // to roughly twice the v1 swing and adds trees, so the green isle reads as country, not a plain.
   lowerRadius: 27.5,
   lowerSurfaceY: 18,
+  hillAmp: 9.4,
+  hillLift: 1.8,
+  treeCount: 13,
   lowerDepth: 21,
   upperRadius: 25.5,
   upperUndersideY: 30,
