@@ -1,7 +1,9 @@
 // Three.js scene, built from the world's voxel data. Each 16 x 16 column is merged into two meshes: one
 // lit mesh with flat per-face shading, one unlit mesh for the blocks that glow (skyglass, ember, glowmoss,
 // turnpads). Breaking a block rebuilds only that chunk. Also drawn here: the sky, the drifting motes,
-// the shard crystals, the camp beacon, the block highlight and the dust of a broken block.
+// the shard crystals, the glowfruit, the camp beacon, the block highlight and the dust of a broken block.
+// v3 owns the weather's look: setStorm() lerps a bright daylight sky, fog and lights toward a dark
+// storm-purple bank as the 5:00 clock runs down, and lightning() + shake() stage the hit.
 import { CONFIG } from './config.js';
 import { BLOCK, isEmissive, isSolid } from './blocks.js';
 import { hash3 } from './random.js';
@@ -32,14 +34,35 @@ export class Renderer3D {
     this.chunkGroup = new THREE.Group();
     this.scene.add(this.chunkGroup);
     this.time = 0;
+    this.stormFactor = 0;
+    this.stormTarget = 0;
+    this.shakeTime = 0;
+    this.boltTimer = 0;
+
+    // the bright base palette the storm lerps away from, and the dark palette it lerps toward
+    this.baseSky = {
+      top: new THREE.Color(CONFIG.colors.sky),
+      mid: new THREE.Color(CONFIG.colors.mid),
+      low: new THREE.Color(CONFIG.colors.horizon),
+      fog: new THREE.Color(CONFIG.colors.fog),
+    };
+    this.stormSky = {
+      top: new THREE.Color(CONFIG.colors.stormSky),
+      mid: new THREE.Color('#241b3d'),
+      low: new THREE.Color('#4a3558'),
+      fog: new THREE.Color(CONFIG.colors.stormFog),
+    };
 
     this.buildSky();
     this.buildLights();
     this.buildHighlight();
     this.buildDust();
     this.buildBeacon();
+    this.buildLightning();
     this.shardGroup = new THREE.Group();
     this.scene.add(this.shardGroup);
+    this.fruitGroup = new THREE.Group();
+    this.scene.add(this.fruitGroup);
     this.resize();
     window.addEventListener('resize', () => this.resize());
   }
@@ -54,23 +77,35 @@ export class Renderer3D {
 
   // ---- scenery ------------------------------------------------------------------------------------
   buildSky() {
-    const geo = new THREE.SphereGeometry(220, 28, 18);
+    const geo = new THREE.SphereGeometry(220, 32, 20);
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        top: { value: new THREE.Color('#081026') },
-        mid: { value: new THREE.Color('#27406b') },
-        low: { value: new THREE.Color('#c98a63') },
+        top: { value: this.baseSky.top.clone() },
+        mid: { value: this.baseSky.mid.clone() },
+        low: { value: this.baseSky.low.clone() },
+        stormCol: { value: new THREE.Color(CONFIG.colors.stormSky) },
+        storm: { value: 0 },
+        bankDir: { value: new THREE.Vector3(-0.30, 0.0, -0.95).normalize() },
       },
-      vertexShader: 'varying float vh; void main(){ vh = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      vertexShader: 'varying vec3 vdir; void main(){ vdir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      // a dark storm-cloud bank always gathers at one edge of the sky (so the threat reads even on the
+      // bright title screen), and `storm` darkens the whole dome as the 5:00 clock runs down
       fragmentShader: [
-        'varying float vh; uniform vec3 top; uniform vec3 mid; uniform vec3 low;',
+        'varying vec3 vdir; uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 stormCol;',
+        'uniform float storm; uniform vec3 bankDir;',
         'void main(){',
-        '  float y = clamp(vh * 0.5 + 0.5, 0.0, 1.0);',
+        '  vec3 d = normalize(vdir);',
+        '  float y = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);',
         '  vec3 c = mix(low, mid, smoothstep(0.24, 0.55, y));',
         '  c = mix(c, top, smoothstep(0.52, 0.95, y));',
+        '  float az = dot(normalize(vec3(d.x, 0.0, d.z)), bankDir);',
+        '  float band = smoothstep(0.46, 0.66, y) * (0.78 + 0.22 * sin(y * 22.0 + az * 6.0));',
+        '  float bank = smoothstep(0.48, 0.93, az) * band;',
+        '  c = mix(c, stormCol, clamp(bank, 0.0, 1.0) * 0.72);',
+        '  c = mix(c, stormCol, storm * 0.74);',
         '  gl_FragColor = vec4(c, 1.0);',
         '}',
       ].join('\n'),
@@ -95,11 +130,11 @@ export class Renderer3D {
   }
 
   buildLights() {
-    const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x4a4260, 0.52);
-    this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffe2b4, 0.8);
-    sun.position.set(46, 74, 30);
-    this.scene.add(sun);
+    this.hemi = new THREE.HemisphereLight(0xd6e8ff, 0x5a5470, 0.62);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xfff0cc, 1.05);
+    this.sun.position.set(46, 74, 30);
+    this.scene.add(this.sun);
     // a cool fill from underneath, so the inverted isle's ceiling is readable rock rather than a void
     // (v2 lifts it: when you flip, the underside has to read as the rich side, not a dark floor)
     const fill = new THREE.DirectionalLight(0x9cbaff, 1.18);
@@ -109,7 +144,8 @@ export class Renderer3D {
     const emberBounce = new THREE.DirectionalLight(0xffb073, 0.3);
     emberBounce.position.set(22, -40, 18);
     this.scene.add(emberBounce);
-    this.scene.add(new THREE.AmbientLight(0x3b4868, 0.6));
+    this.ambient = new THREE.AmbientLight(0x6a7ba0, 0.72);
+    this.scene.add(this.ambient);
   }
 
   buildHighlight() {
@@ -225,6 +261,84 @@ export class Renderer3D {
     }
   }
 
+  // ---- the storm's look ---------------------------------------------------------------------------
+  // 0 = bright daylight, 1 = the darkest the storm gets. Drives the sky dome, the fog and the lights so the
+  // clock is visible in every frame without a second weather system.
+  setStorm(factor) {
+    const f = Math.max(0, Math.min(1, factor || 0));
+    this.stormTarget = f;
+    this.stormFactor += (f - this.stormFactor) * 0.08;
+    const s = this.stormFactor;
+    const u = this.sky.material.uniforms;
+    u.top.value.copy(this.baseSky.top).lerp(this.stormSky.top, s);
+    u.mid.value.copy(this.baseSky.mid).lerp(this.stormSky.mid, s);
+    u.low.value.copy(this.baseSky.low).lerp(this.stormSky.low, s);
+    u.storm.value = s;
+    this.scene.fog.color.copy(this.baseSky.fog).lerp(this.stormSky.fog, s);
+    this.hemi.intensity = 0.62 * (1 - 0.42 * s);
+    this.sun.intensity = 1.05 * (1 - 0.62 * s);
+    this.ambient.intensity = 0.72 * (1 - 0.28 * s);
+  }
+
+  // A jagged bolt ahead of the camera, plus a short white flash, for the 1:00 warning and the strike.
+  // `hold` keeps it up for a staged screenshot.
+  lightning(hold = false, at = null) {
+    if (at) {
+      this.bolt.position.set(at.x, at.y, at.z);
+      this.bolt.rotation.y = 0;
+    } else {
+      const dir = new THREE.Vector3();
+      this.camera.getWorldDirection(dir);
+      dir.y = 0;
+      if (dir.lengthSq() < 1e-6) dir.set(0, 0, -1);
+      dir.normalize();
+      // off to one side of the sightline, so the bolt never looks like it is striking the shard
+      this.bolt.position.set(
+        this.camera.position.x + dir.x * 112 - dir.z * 26,
+        this.camera.position.y + 17,
+        this.camera.position.z + dir.z * 112 + dir.x * 26,
+      );
+      this.bolt.rotation.y = Math.atan2(dir.x, dir.z);
+    }
+    this.bolt.visible = true;
+    this.boltTimer = hold ? Infinity : 0.55;
+    this.flashSky = 1;
+  }
+
+  buildLightning() {
+    this.bolt = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xf2fbff,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const seg = new THREE.BoxGeometry(0.9, 1, 0.9);
+    let x = 0;
+    let y = 0;
+    for (let i = 0; i < 9; i++) {
+      const nx = (Math.random() - 0.5) * 8;
+      const ny = y + 3.6 + Math.random() * 1.2;
+      const len = Math.hypot(nx - x, ny - y);
+      const m = new THREE.Mesh(seg, mat);
+      m.position.set((x + nx) / 2, (y + ny) / 2, 0);
+      m.scale.set(1, len, 1);
+      m.rotation.z = -Math.atan2(nx - x, ny - y);
+      this.bolt.add(m);
+      x = nx;
+      y = ny;
+    }
+    this.bolt.visible = false;
+    this.bolt.frustumCulled = false;
+    this.scene.add(this.bolt);
+    this.flashSky = 0;
+  }
+
+  shake(seconds = 0.5) {
+    this.shakeTime = Math.max(this.shakeTime, seconds);
+  }
+
   // ---- the voxel world ---------------------------------------------------------------------------
   buildWorld(world) {
     for (const key of [...this.chunks.keys()]) this.killChunk(key);
@@ -235,6 +349,7 @@ export class Renderer3D {
       for (let cz = 0; cz < m; cz++) this.makeChunk(cx, cz);
     }
     this.syncShards();
+    this.syncFruits();
     this.syncBeacon();
   }
 
@@ -387,6 +502,33 @@ export class Renderer3D {
     }
   }
 
+  // Glowfruit: amber orbs hanging from each tree's trunk, rebuilt only when the world does. A taken
+  // fruit stays in the list but is hidden, so the finite fuel never respawns inside a run.
+  syncFruits() {
+    while (this.fruitGroup.children.length) {
+      const c = this.fruitGroup.children.pop();
+      c.traverse?.((o) => { o.geometry?.dispose?.(); o.material?.dispose?.(); });
+    }
+    this.fruitMeshes = [];
+    if (!this.world || !this.world.fruits) return;
+    for (const f of this.world.fruits) {
+      const g = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.30, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffd15a }),
+      );
+      const halo = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.56, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffb13b, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false }),
+      );
+      g.add(core, halo);
+      g.position.set(f.x, f.y, f.z);
+      g.visible = !f.taken;
+      this.fruitGroup.add(g);
+      this.fruitMeshes.push({ group: g, fruit: f, spin: Math.random() * Math.PI * 2 });
+    }
+  }
+
   syncBeacon() {
     if (!this.world) return;
     const b = this.world.beacon;
@@ -432,6 +574,7 @@ export class Renderer3D {
       this.camera.position.copy(this.freeCam.pos);
       this.camera.up.copy(this.freeCam.up);
       this.camera.lookAt(this.freeCam.target);
+      this.applyShake(dt);
       return;
     }
     const eye = player.eye();
@@ -440,6 +583,17 @@ export class Renderer3D {
     this.camera.position.set(eye.x, eye.y + player.upSign * bob, eye.z);
     this.camera.up.set(0, player.upSign, 0);
     this.camera.lookAt(eye.x + f.x, eye.y + f.y, eye.z + f.z);
+    this.applyShake(dt);
+  }
+
+  // A short, decaying jolt of the view when the storm lands a hit. Never moves the body.
+  applyShake(dt) {
+    if (this.shakeTime <= 0) return;
+    this.shakeTime = Math.max(0, this.shakeTime - dt);
+    const k = this.shakeTime * 1.6;
+    this.camera.position.x += (Math.random() - 0.5) * k;
+    this.camera.position.y += (Math.random() - 0.5) * k;
+    this.camera.position.z += (Math.random() - 0.5) * k;
   }
 
   update(dt) {
@@ -447,11 +601,25 @@ export class Renderer3D {
     this.sky.position.copy(this.camera.position);
     this.motes.rotation.y += dt * 0.008;
     this.updateDust(dt);
+    if (this.boltTimer && this.boltTimer !== Infinity) {
+      this.boltTimer = Math.max(0, this.boltTimer - dt);
+      if (this.boltTimer <= 0) this.bolt.visible = false;
+    }
+    if (this.flashSky > 0) this.flashSky = Math.max(0, this.flashSky - dt * 3.2);
+    // the storm colours ease toward their target here too, so setStorm can be called at any rate
+    this.setStorm(this.stormTarget);
     if (this.shardMeshes) {
       for (const s of this.shardMeshes) {
         s.group.visible = !s.shard.taken;
         s.group.rotation.y += dt * 0.9 + 0.004;
         s.group.position.y = s.shard.y + Math.sin(this.time * 1.6 + s.spin) * 0.09;
+      }
+    }
+    if (this.fruitMeshes) {
+      for (const f of this.fruitMeshes) {
+        f.group.visible = !f.fruit.taken;
+        f.group.rotation.y += dt * 0.55;
+        f.group.position.y = f.fruit.y + Math.sin(this.time * 1.4 + f.spin) * 0.06;
       }
     }
     if (this.beaconOrb) {

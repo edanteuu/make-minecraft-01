@@ -1,5 +1,7 @@
 // Tuning for Upfall Isles. One place for the numbers the rest of the game reads, so the world size,
 // the scale of gravity and the shape of a run can be changed here alone.
+// v3 opens the base sky from v2's dark navy to a bright daylight gradient; the storm in storm.js darkens
+// it as the 5:00 clock runs down, so the same sky carries both moods without a second time-of-day system.
 export const CONFIG = {
   seed: 20261128,
 
@@ -49,9 +51,15 @@ export const CONFIG = {
   upperThickness: 13,
 
   colors: {
-    sky: '#0e1730',
-    fog: '#132044',
-    horizon: '#2a3f74',
-    star: '#cfe4ff',
+    sky: '#8ec6ff',
+    fog: '#c6def2',
+    horizon: '#ffd6a3',
+    mid: '#c4e2ff',
+    star: '#f4fbff',
+    stormSky: '#3a2c5c',
+    stormFog: '#2a2145',
   },
+
+  // the storm clock: 5:00 at the start, 2:00 after a strike, and the two rewards that buy time
+  storm: { seconds: 300, strikeReset: 120, warnAt: 60, shardPush: 60, fruitPush: 20 },
 };

@@ -1,7 +1,8 @@
 // Everything the player reads: shard count, hearts, the gravity arrow, the hotbar, the compass to the
 // nearest shard, the crosshair and the four screens (title, pause, win, lose). Built once in DOM, then
 // only the values that change are touched each frame. v2 shows the saved best time on the title screen
-// and reports a new record on the win screen.
+// and reports a new record on the win screen. v3 adds the storm clock at top centre (red and pulsing
+// under 1:00), cuts the title copy to one line per idea, and only shows BEST once a record exists.
 import { BLOCK, HOTBAR } from './blocks.js';
 
 // 3:42 from 222000 ms — the same shape the run timer uses, for the saved best on the title and win screens.
@@ -27,6 +28,13 @@ export class Hud {
         <div class="label">Sky-shards</div>
         <div id="shardCount">0 <span style="color:#7f8fb0">/ 6</span></div>
         <div id="pips"></div>
+      </div>
+      <div id="stormPanel" class="card">
+        <div id="stormIcon"></div>
+        <div>
+          <div class="label">Storm</div>
+          <div id="stormClock">5:00</div>
+        </div>
       </div>
       <div id="livesPanel" class="card">
         <div class="label">Lives</div>
@@ -59,6 +67,8 @@ export class Hud {
       gravWord: this.root.querySelector('#gravWord'),
       compassArrow: this.root.querySelector('#compassArrow'),
       compassText: this.root.querySelector('#compassText'),
+      stormPanel: this.root.querySelector('#stormPanel'),
+      stormClock: this.root.querySelector('#stormClock'),
       hotbar: this.root.querySelector('#hotbar'),
       hint: this.root.querySelector('#hint'),
       target: this.root.querySelector('#targetLabel'),
@@ -149,6 +159,19 @@ export class Hud {
     });
   }
 
+  // The storm's clock. `seconds` counts down; once under 1:00 the panel turns red and pulses.
+  setStorm(seconds, warn = false) {
+    const s = Math.max(0, Math.ceil(seconds));
+    if (this.cache.storm !== s) {
+      this.cache.storm = s;
+      this.el.stormClock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }
+    if (this.cache.stormWarn !== warn) {
+      this.cache.stormWarn = warn;
+      this.el.stormPanel.classList.toggle('warn', warn);
+    }
+  }
+
   setCompass(text, angle) {
     const sig = text + '|' + Math.round(angle * 20);
     if (this.cache.compass === sig) return;
@@ -207,21 +230,17 @@ export class Hud {
       <div class="screen-inner">
         <div class="kicker">Fall up · build the bridge home</div>
         <h1>UPFALL ISLES</h1>
-        <p class="lede">Two islands face each other across a sky gap. Six sky-shards are scattered between them, and the camp beacon wants all six.</p>
-        <div class="twist"><b>Press G to fall up.</b> The flip is how you reach the shards: one floats in the sky gap for a mid-fall catch, one waits on a rock you have to bridge out to — and a bridge you build works in either gravity.</div>
-        <div class="best">${bestText ? `BEST ${bestText} — beat it` : 'NO BEST TIME YET — SET ONE'}</div>
-        <div class="controls">
-          <div><span class="keycap">W A S D</span> Walk</div>
-          <div><span class="keycap">MOUSE</span> Look around</div>
-          <div><span class="keycap">LMB</span> Mine block</div>
-          <div><span class="keycap">RMB</span> Place block</div>
-          <div><span class="keycap">1–6</span> Pick a block</div>
-          <div><span class="keycap">SPACE</span> Jump</div>
-          <div><span class="keycap">G</span> Flip gravity</div>
-          <div><span class="keycap">ESC</span> Pause · R restart</div>
+        <p class="lede">Two islands face each other across a sky gap. The storm is coming. Six shards push it back.</p>
+        ${bestText ? `<div class="best">BEST ${bestText} — beat it</div>` : ''}
+        <div class="controls-line">
+          <span><b>WASD</b> walk</span>
+          <span><b>Mouse</b> look</span>
+          <span><b>LMB</b> mine</span>
+          <span><b>RMB</b> place</span>
+          <span><b>G</b> flip</span>
         </div>
         <button class="cta" id="playBtn">CLICK TO PLAY</button>
-        <div class="foot">3 lives · 6 sky-shards · 1 beacon</div>
+        <div class="foot">6 shards · 5:00 on the clock · 3 lives</div>
       </div>`;
     this.screen.querySelector('#playBtn').addEventListener('click', () => this.actions.onPlay?.());
     this.screen.querySelector('#playBtn').addEventListener('mouseenter', () => this.actions.onHover?.());
@@ -265,7 +284,7 @@ export class Hud {
       <div class="screen-inner">
         <div class="kicker">Out of lives</div>
         <div class="end-title lose">THE ISLES LET GO</div>
-        <p class="lede">Three falls into the void and the isles are done with you. The beacon stays dark — but the sky gap is patient.</p>
+        <p class="lede">Three lives lost — to the void or to the storm — and the isles are done with you. The beacon stays dark, but the sky gap is patient.</p>
         <div class="stats">
           <div>Sky-shards <b>${data.shards} / 6</b></div>
           <div>Lives left <b>0</b></div>

@@ -2,6 +2,8 @@
 // beacon, mining and placing — while world.js, player.js, render.js, hud.js and audio.js own the parts.
 // v2 also owns the record: the fastest win is kept in localStorage (upfall-best-ms) and shown on the
 // title screen and the win screen, so a finished run leaves a number to chase.
+// v3 runs the storm (storm.js): each shard buys 60 s, each glowfruit 20 s, and at 0:00 the storm takes a
+// life and restarts its clock at 2:00 — pressure that can never soft-lock the run.
 import { CONFIG } from './config.js';
 import { World } from './world.js';
 import { Player } from './player.js';
@@ -9,6 +11,7 @@ import { Renderer3D } from './render.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { Sound } from './audio.js';
+import { Storm, SHARD_PUSH_SECONDS, FRUIT_PUSH_SECONDS } from './storm.js';
 import { B, BLOCK, HOTBAR, STARTING_KIT, isMineable } from './blocks.js';
 import { applyShot } from './shots.js';
 
@@ -123,6 +126,7 @@ class Game {
     this.mode = 'title';
     this.shards = 0;
     this.lives = CONFIG.lives;
+    this.storm = new Storm();
     this.bestMs = readBestMs();
     this.elapsed = 0;
     this.selected = 3;
@@ -163,7 +167,8 @@ class Game {
     this.input.enabled = true;
     this.renderer.clearCamera();
     this.input.requestLock();
-    this.hud.toast('G falls up — one shard floats in the sky gap', 2800);
+    this.hud.setStorm(this.storm.time, this.storm.warn);
+    this.hud.toast('G falls up · shards and glowfruit push the storm back', 2800);
   }
 
   pause() {
@@ -205,6 +210,8 @@ class Game {
     this.player.reset();
     this.shards = 0;
     this.lives = CONFIG.lives;
+    this.storm.reset();
+    this.hud.setStorm(this.storm.time, this.storm.warn);
     this.elapsed = 0;
     this.selected = 3;
     this.inventory = { ...STARTING_KIT };
@@ -302,10 +309,12 @@ class Game {
   }
 
   // ---- events ------------------------------------------------------------------------------------
-  loseLife() {
+  // `cause` is 'void' (a fall) or 'storm' (the 0:00 strike). A storm hit never moves the body: the
+  // clock restarts at 2:00, the sky partly clears, and only a heart is spent.
+  loseLife(cause = 'void') {
     if (this.lives <= 0) return;
     this.lives -= 1;
-    this.audio.fall();
+    if (cause !== 'storm') this.audio.fall();
     this.hud.setLives(this.lives, CONFIG.lives);
     this.hud.flash();
     if (this.lives <= 0) {
@@ -315,6 +324,12 @@ class Game {
       this.hud.setVisible(false);
       this.hud.showLose({ shards: this.shards, time: this.timeText() });
       this.audio.lose();
+      return;
+    }
+    if (cause === 'storm') {
+      this.hud.toast(`THE STORM TOOK A LIFE — ${this.lives} left`, 2200);
+      this.voidGuard = Math.max(this.voidGuard, 0.6);
+      this.renderer.setBeaconLit(this.shards >= CONFIG.shardsNeeded);
       return;
     }
     this.hud.toast(`THE VOID TOOK A LIFE — ${this.lives} left`, 2200);
@@ -398,6 +413,23 @@ class Game {
     if (this.mode === 'playing') {
       this.elapsed += dt;
       this.voidGuard = Math.max(0, this.voidGuard - dt);
+
+      // v3: the storm clock. A warning at 1:00, a strike at 0:00; the run itself only ever loses a heart.
+      const stormEv = this.storm.stormTick(dt);
+      if (stormEv && stormEv.type === 'warning') {
+        this.audio.thunder();
+        this.renderer.lightning();
+        this.hud.flash();
+        this.hud.toast('THE STORM IS CLOSE — 1:00', 2400);
+      } else if (stormEv && stormEv.type === 'strike') {
+        this.storm.stormStrike();
+        this.audio.thunder();
+        this.renderer.lightning();
+        this.renderer.shake(0.6);
+        this.hud.flash();
+        this.loseLife('storm');
+      }
+      this.hud.setStorm(this.storm.time, this.storm.warn);
       const events = [];
       this.input.sample();
       // a staged screenshot can hold the body still (the flip shot hangs in the open gap, where
@@ -410,15 +442,22 @@ class Game {
           this.hud.flash();
         } else if (ev.type === 'shard') {
           this.shards += 1;
+          const gained = this.storm.pushStormBack(SHARD_PUSH_SECONDS);
+          this.hud.setStorm(this.storm.time, this.storm.warn);
           this.audio.shard();
-          this.hud.toast(`SKY-SHARD ${this.shards} / ${CONFIG.shardsNeeded}`, 2000);
+          this.hud.toast(`SKY-SHARD ${this.shards} / ${CONFIG.shardsNeeded}${gained > 1 ? ` — STORM +${Math.round(gained)}s` : ''}`, 2200);
           if (this.shards >= CONFIG.shardsNeeded) {
             this.renderer.setBeaconLit(true);
             this.audio.win();
             this.winTimer = 1.35;
           }
+        } else if (ev.type === 'fruit') {
+          const gained = this.storm.pushStormBack(FRUIT_PUSH_SECONDS);
+          this.hud.setStorm(this.storm.time, this.storm.warn);
+          this.audio.fruit();
+          this.hud.toast(gained > 1 ? `GLOWFRUIT +${Math.round(gained)}s — STORM PUSHED BACK` : 'GLOWFRUIT — the clock is already full', 2000);
         } else if (ev.type === 'void') {
-          if (this.voidGuard <= 0) this.loseLife();
+          if (this.voidGuard <= 0) this.loseLife('void');
         } else if (ev.type === 'jump') {
           this.audio.jump();
         } else if (ev.type === 'land') {
@@ -469,7 +508,10 @@ class Game {
       this.hud.setGravity(this.player.gravDir);
     }
 
+    this.renderer.setStorm(this.storm.stormSkyFactor());
     this.renderer.updateCamera(this.player, dt);
+    // a staged screenshot can hold a lightning bolt in the sky after the camera is posed
+    if (this.shotLightning) this.renderer.lightning(true, this.shotBoltAt);
     this.renderer.update(dt);
   }
 }

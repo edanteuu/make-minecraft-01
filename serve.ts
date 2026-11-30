@@ -2,6 +2,7 @@
 // the game is static files and plays from any static file host. `node serve.ts` puts it on
 // http://localhost:8080, or on another port with `node serve.ts --port 8081`. v2 names the path it
 // could not find in the 404 body, so a mistyped module in index.html is obvious in the console.
+// v3 serves the new storm.js module unchanged — the game is still plain static files with no build step.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';

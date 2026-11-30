@@ -1,5 +1,6 @@
 // Development tool: prints what one seed generates — spawn, camp, every shard, the pads and the prop
 // counts — so v2's trees, pond, boulders and ceiling dressing can be checked without opening the game.
+// v3 also prints the glowfruit each tree carries, the finite fuel the storm clock runs on.
 import { World } from '../game/src/world.js';
 const w = new World(20261128);
 console.log('spawn', w.spawn, 'camp', w.camp, 'beacon', w.beacon);
@@ -7,6 +8,7 @@ for (const s of w.shards) console.log('shard', s.isle, Math.round(s.x), s.y.toFi
 console.log('pads', w.pads.length);
 console.log('props: trees', w.treeCount, 'shrubs', w.shrubCount, 'flowers', w.flowerCount,
   'boulders', w.boulderCount, 'pond', w.pond, 'bridge', w.bridge);
+console.log('fruit:', w.fruitCount, 'on', w.trees.length, 'trees', w.fruits.slice(0, 3).map((f) => `@${Math.round(f.x)},${Math.round(f.y)},${Math.round(f.z)}`).join(' '));
 console.log('ceiling:', w.ceilingCounts);
 for (const [x,z] of [[40,40],[35,45],[30,40],[50,40],[40,30],[40,50],[20,20],[60,60]]) {
   console.log('col', x, z, 'top', w.columnTop(x,z), 'lower', w.lowerTop(x,z), 'ceil', w.ceilingAt(x,z));

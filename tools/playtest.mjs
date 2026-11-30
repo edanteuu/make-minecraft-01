@@ -2,6 +2,8 @@
 // core loop (start, flip gravity, mine, place, collect a shard, fall into the void, win, restart).
 // v2 also checks what makes the twist the goal: the gap shard floats out of walking reach, the bridge
 // shard stands on a rock clear of the rim, and a win writes the best time to localStorage.
+// v3 adds the storm checks: the clock starts at 5:00, a shard buys 60 s, a glowfruit buys 20 s, and a
+// 0:00 strike takes one life and restarts the clock at 2:00 without ending the run.
 import { spawn } from 'node:child_process';
 
 const PORT = 8098;
@@ -83,6 +85,7 @@ async function main() {
   await sleep(200);
   check('start enters play', (await ev('__game.mode === "playing"')), '');
   check('spawn on the green isle', (await ev('__game.player.pos.y > 15 && __game.player.pos.y < 26')), String(await ev('__game.player.pos.y')));
+  check('storm starts at 5:00', (await ev('__game.storm.time')) > 299, String(await ev('__game.storm.time')));
 
   const y0 = await ev('__game.player.pos.y');
   await key('KeyG', 'g');
@@ -125,9 +128,36 @@ async function main() {
   }
 
   // shard pickup
-  await ev(`(() => { const s = __game.world.shards.find(s => !s.taken); s.taken = false; const px = Math.floor(s.x), pz = Math.floor(s.z); const up = s.isle === 'upper'; const feet = up ? __game.world.ceilingAt(px, pz) : __game.world.lowerTop(px, pz) + 1; __game.player.gravDir = up ? 1 : -1; __game.player.pos.x = s.x; __game.player.pos.y = feet; __game.player.pos.z = s.z; __game.player.vel.y = 0; __game.voidGuard = 99; })()`);
+  await ev(`(() => { __game.storm.time = 100; const s = __game.world.shards.find(s => !s.taken); s.taken = false; const px = Math.floor(s.x), pz = Math.floor(s.z); const up = s.isle === 'upper'; const feet = up ? __game.world.ceilingAt(px, pz) : __game.world.lowerTop(px, pz) + 1; __game.player.gravDir = up ? 1 : -1; __game.player.pos.x = s.x; __game.player.pos.y = feet; __game.player.pos.z = s.z; __game.player.vel.y = 0; __game.voidGuard = 99; })()`);
   await sleep(400);
   check('shard is collected on touch', (await ev('__game.shards')) >= 1, `shards ${await ev('__game.shards')}`);
+  check('a shard pushes the storm back 60s', (await ev('__game.storm.time')) > 140, `clock ${await ev('__game.storm.time')}`);
+
+  // glowfruit: walk into one and the finite fuel buys 20 s
+  const fruitProbe = await ev(`(() => {
+    const f = __game.world.fruits.find((f) => !f.taken);
+    if (!f) return 'no fruit';
+    __game.storm.time = 90;
+    __game.player.gravDir = -1;
+    __game.player.pos.x = f.x + 1.0; __game.player.pos.y = f.y - 1.56; __game.player.pos.z = f.z;
+    __game.player.vel.x = 0; __game.player.vel.y = 0; __game.player.vel.z = 0;
+    __game.player.onGround = true; __game.voidGuard = 99;
+    // one zero-length frame runs the real pickup path (and the +20 s event) without moving the body
+    __game.step(0);
+    return JSON.stringify({ at: [f.x, f.y, f.z], taken: f.taken });
+  })()`);
+  await sleep(400);
+  check('walking into a glowfruit collects it', await ev('__game.world.fruits.some((f) => f.taken)'), fruitProbe);
+  check('a glowfruit pushes the storm back 20s', (await ev('__game.storm.time')) > 100, `clock ${await ev('__game.storm.time')}`);
+
+  // the storm strike: one life, clock back to 2:00, run still live
+  const preStrike = JSON.parse(await ev('JSON.stringify({ lives: __game.lives, mode: __game.mode })'));
+  await ev('__game.voidGuard = 99; __game.storm.time = 0.02;');
+  await sleep(350);
+  const postStrike = JSON.parse(await ev('JSON.stringify({ lives: __game.lives, time: __game.storm.time, mode: __game.mode })'));
+  check('a 0:00 strike costs a life', postStrike.lives === preStrike.lives - 1, JSON.stringify(postStrike));
+  check('the strike clock restarts at 2:00', postStrike.time > 110 && postStrike.time <= 121, `clock ${postStrike.time}`);
+  check('the run survives a strike', postStrike.mode === 'playing', postStrike.mode);
 
   // the two moved shards ask for the twist
   const gapInfo = JSON.parse(await ev(`(() => {

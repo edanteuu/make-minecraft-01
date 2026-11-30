@@ -1,7 +1,8 @@
 // Keyboard and mouse. Pointer lock is the game's front door: click to play catches the pointer, Esc
 // gives it back and pauses. Movement axes and look deltas live here; discrete actions are handed to
 // the game through callbacks so this file never needs to know the rules. v2 rate-limits the wheel, so a
-// trackpad's stream of tiny scrolls advances the hotbar one slot instead of eight.
+// trackpad's stream of tiny scrolls advances the hotbar one slot instead of eight. v3 adds no key: the
+// storm clock is read-only and never takes input away from movement, mining or the flip.
 export class Input {
   constructor(canvas, handlers = {}) {
     this.canvas = canvas;

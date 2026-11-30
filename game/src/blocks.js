@@ -1,6 +1,8 @@
 // The block palette of Upfall Isles. Nothing here borrows a name, colour scheme or texture from any
 // other game: every block is a flat colour with three face shades, lit by the isles' own two lights.
 // v2 adds Canopyleaf, a green darker than the moss, for the tree crowns and the low bushes.
+// v3 adds no block: glowfruit is a pickup on the existing trees, and the storm re-colours the sky, so
+// the palette stays the same 12 kinds the world generator and the hotbar already share.
 export const B = {
   AIR: 0,
   MOSS: 1,

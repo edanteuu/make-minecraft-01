@@ -1,6 +1,7 @@
 // Seeded randomness. Everything the world is made of comes from these functions, so the same seed
 // always builds the same two isles, the same shard nooks and the same ore veins.
 // v2 adds randRange, the helper the prop scatterers use so their radii and heights read as ranges.
+// v3's glowfruit uses the same generators, so the same seed hangs the same fruit on the same trees.
 
 export function makeRng(seed) {
   let a = seed >>> 0;

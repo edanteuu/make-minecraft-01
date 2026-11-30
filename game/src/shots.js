@@ -5,6 +5,10 @@
 // v2 stages the same four scenes against the decorated world: the cover frames both isles at once, the
 // play shot puts a tree, the camp and a distant shard behind a freshly broken block, and the flip shot
 // hangs in the sky gap with the gap shard dead ahead and gravity turned over.
+// v3 stages the storm and the glowfruit: the cover stands wide and low under a bright sky with the
+// storm bank at the edge, the play shot shows the HUD storm clock and a fruit on the nearest tree, the
+// flip shot holds a lightning bolt under a darkening sky with the clock in its red warning, and the win
+// screen is staged with the storm pushed back to a bright 5:00.
 import { CONFIG } from './config.js';
 import { B, BLOCK } from './blocks.js';
 
@@ -58,6 +62,64 @@ function keepBurst(game, x, y, z, hex, count = 5) {
   }, 150);
 }
 
+// Put the nearest tree's first glowfruit on the side of its trunk the camera will see, so the play shot
+// always shows the v3 fuel rather than a fruit hidden behind a trunk.
+function showFruitToCamera(game, tree) {
+  if (!tree) return;
+  const key = tree.x + ',' + tree.z;
+  const f = game.world.fruits.find((fr) => fr.tree === key && !fr.taken);
+  if (!f) return;
+  const p = game.player.pos;
+  const a = Math.atan2(p.z - (tree.z + 0.5), p.x - (tree.x + 0.5));
+  f.x = tree.x + 0.5 + Math.cos(a) * 0.95;
+  f.z = tree.z + 0.5 + Math.sin(a) * 0.95;
+  // sit it on the canopy, above the foreground crest, where a camera at eye level can see it
+  f.y = tree.top + (tree.h || 4) + 0.4;
+  // a small air pocket so a bush or leaf beside the trunk cannot swallow the glowing orb
+  for (const dy of [0, 1]) {
+    const cx = Math.floor(f.x);
+    const cy = Math.floor(f.y) + dy;
+    const cz = Math.floor(f.z);
+    if (game.world.get(cx, cy, cz) !== B.AIR) game.setBlock(cx, cy, cz, B.AIR);
+  }
+  game.renderer.syncFruits();
+}
+
+// The most centred tree in front of the staged camera, so the glowfruit it carries lands in the play
+// shot instead of behind the camera or clipped at an edge.
+function frameTree(game) {
+  const eye = game.player.eye();
+  const f = game.player.forward();
+  const up = { x: 0, y: game.player.upSign, z: 0 };
+  // camera basis and the projection of a point into the frame, so the chosen fruit is not clipped
+  const rx = f.y * up.z - f.z * up.y;
+  const ry = f.z * up.x - f.x * up.z;
+  const rz = f.x * up.y - f.y * up.x;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  const right = { x: rx / rl, y: ry / rl, z: rz / rl };
+  const ux = right.y * f.z - right.z * f.y;
+  const uy = right.z * f.x - right.x * f.z;
+  const uz = right.x * f.y - right.y * f.x;
+  const tanV = Math.tan((CONFIG.cameraFov * Math.PI) / 360);
+  const tanH = tanV * (16 / 9);
+  let best = null;
+  for (const t of game.world.trees) {
+    const a = Math.atan2(eye.z - (t.z + 0.5), eye.x - (t.x + 0.5));
+    const fruit = { x: t.x + 0.5 + Math.cos(a) * 0.95, y: t.top + (t.h || 4) + 0.4, z: t.z + 0.5 + Math.sin(a) * 0.95 };
+    const vx = fruit.x - eye.x;
+    const vy = fruit.y - eye.y;
+    const vz = fruit.z - eye.z;
+    const z = vx * f.x + vy * f.y + vz * f.z;
+    if (z < 3 || z > 34) continue;
+    const ndcX = (vx * right.x + vy * right.y + vz * right.z) / (z * tanH);
+    const ndcY = (vx * ux + vy * uy + vz * uz) / (z * tanV);
+    if (Math.abs(ndcX) > 0.5 || Math.abs(ndcY) > 0.55) continue;
+    const score = Math.abs(ndcX) * 2 + Math.abs(ndcY) * 1.5 + z * 0.03;
+    if (!best || score < best.score) best = { t, score };
+  }
+  return best ? best.t : null;
+}
+
 // A tree that sits roughly between the camp and the green isle's one remaining nook, so the play shot
 // has a canopy behind the deck.
 function treeOnSightline(world, camp, shard) {
@@ -84,11 +146,17 @@ export function applyShot(name, game) {
     game.mode = 'title';
     game.hud.setVisible(false);
     game.hud.clearToast();
-    game.hud.showTitle({ best: game.bestMs });
-    // wide and level with the gap, so the green isle sits under the sky and the inverted isle over it
+    // a cover never advertises an empty feature: the best line only exists when there is a record
+    try { localStorage.removeItem('upfall-best-ms'); } catch { /* storage off */ }
+    game.bestMs = 0;
+    game.storm.reset();
+    game.hud.setStorm(game.storm.time, false);
+    game.renderer.setStorm(0);
+    game.hud.showTitle({ best: 0 });
+    // wide and low, close enough that both isles fill the frame: green isle below, inverted isle above
     game.renderer.stageCamera(
-      { x: cx + 44, y: 22, z: cz + 40 },
-      { x: cx - 1, y: 27, z: cz - 1 },
+      { x: cx + 33, y: 23, z: cz + 30 },
+      { x: cx - 1, y: 27.5, z: cz - 1 },
       { x: 0, y: 1, z: 0 },
     );
     return;
@@ -150,7 +218,13 @@ export function applyShot(name, game) {
     game.inventory[B.MOSS] = 5;
     game.hud.setInventory(game.inventory);
     game.elapsed = 84;
-    game.shotTree = tree;
+    game.storm.time = 252;
+    game.storm.warned = false;
+    game.hud.setStorm(game.storm.time, game.storm.warn);
+    game.renderer.setStorm(game.storm.stormSkyFactor());
+    const framed = frameTree(game);
+    showFruitToCamera(game, framed || tree);
+    game.shotTree = framed || tree;
     return;
   }
 
@@ -171,7 +245,8 @@ export function applyShot(name, game) {
     }
     game.shards = taken;
 
-    // float out past the green rim, in the open gap, with the gap shard dead ahead and gravity up
+    // hang inside the rim looking OUT at the gap shard, so the shard and its lightning stand against the
+    // open storm sky instead of the upper isle's rock; the over-island ceiling still cuts the top edge
     const shard = world.shards.find((s) => s.isle === 'gap') || world.shards[3];
     const ux = shard.x - cx;
     const uz = shard.z - cz;
@@ -191,6 +266,17 @@ export function applyShot(name, game) {
     game.hud.setInventory(game.inventory);
     game.hud.setGravity(1);
     game.elapsed = 147;
+    // 0:52 on the clock: red, pulsing, and the sky darker — with a held bolt so the twist and the storm
+    // are both unmistakable in one small frame
+    game.storm.time = 52;
+    game.storm.warned = true;
+    game.hud.setStorm(game.storm.time, game.storm.warn);
+    game.renderer.setStorm(game.storm.stormSkyFactor());
+    // anchor the bolt beside the shard in the open gap, clear of the inverted isle's rock
+    // a bolt in the open gap under the isles: on an upside-down camera its lower half reads as the
+    // jagged flash above the island, with the rest of the stroke lost behind the rock
+    game.shotBoltAt = { x: cx, y: shard.y - 9, z: cz };
+    game.shotLightning = true;
     return;
   }
 
@@ -199,6 +285,9 @@ export function applyShot(name, game) {
     game.shards = CONFIG.shardsNeeded;
     game.lives = 2;
     game.elapsed = 222;
+    game.storm.reset();
+    game.hud.setStorm(game.storm.time, false);
+    game.renderer.setStorm(0);
     game.renderer.setBeaconLit(true);
     game.renderer.syncShards();
     game.mode = 'won';

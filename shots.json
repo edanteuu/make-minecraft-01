@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "scene": "title", "query": "?shot=start&seed=20261128", "shows": "Title screen: Upfall Isles — fall up, build the bridge home, over both isles" },
-  { "name": "2-play.jpg", "scene": "play", "query": "?shot=play&seed=20261128", "shows": "Mining a block with the dust burst, the camp and a tree behind, full HUD and compass" },
-  { "name": "3-flip.jpg", "scene": "flip", "query": "?shot=flip&seed=20261128", "shows": "Gravity up in the sky gap: the gap shard ahead, the ember underside above, 2/6 shards" },
-  { "name": "4-win.jpg", "scene": "win", "query": "?shot=end&seed=20261128", "shows": "Win screen: beacon lit, 6/6 shards, NEW BEST time, restart" }
+  { "name": "1-cover.jpg", "scene": "title", "query": "?shot=start&seed=20261128", "shows": "Bright cover: both isles fill the frame, the storm bank at the edge, title and the storm line" },
+  { "name": "2-play.jpg", "scene": "play", "query": "?shot=play&seed=20261128", "shows": "Mining a block with the dust burst, a glowfruit on a tree, the camp, the HUD and the STORM 04:12 clock" },
+  { "name": "3-flip.jpg", "scene": "flip", "query": "?shot=flip&seed=20261128", "shows": "Gravity up in the sky gap: gap shard ahead, lightning in a darkening sky, STORM 0:52 in red, 2/6 shards" },
+  { "name": "4-win.jpg", "scene": "win", "query": "?shot=end&seed=20261128", "shows": "Win screen: beacon lit, 6/6 shards, best time, restart, bright sky with the storm pushed back" }
 ]

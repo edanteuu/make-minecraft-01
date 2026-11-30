@@ -5,7 +5,8 @@
 // screenshots/ into the output directory (MAKEFUN_OUTPUT_DIR when run outside the grader, /output
 // inside it) and writes dossier.json with buildDossier from the kit's vendor/makefun-game.ts, using the
 // scorer's own size limits. Running it twice writes the same bytes both times. v2 also reports each
-// screenshot's size against the 256 KiB cap, so an oversized frame is caught before the hand-in.
+// screenshot's size against the 256 KiB cap, so an oversized frame is caught before the hand-in. v3
+// copies the new game/src/storm.js with the rest of game/, so the dossier lists the storm as source.
 
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,7 +40,7 @@ const dossier = buildDossier(outputDir, {
 const dossierPath = join(outputDir, 'dossier.json');
 writeFileSync(dossierPath, dossier);
 
-console.log(`Upfall Isles v2 handed in: ${outputDir}`);
+console.log(`Upfall Isles v3 handed in: ${outputDir}`);
 console.log(`  dossier.json ${statSync(dossierPath).size} bytes`);
 
 // The gate's screenshot caps, checked here so a bad frame never reaches the hand-in.

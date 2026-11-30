@@ -8,6 +8,8 @@
 // underside of hanging roots, stalactites and ember clusters. Two shards moved out of the ordinary
 // nooks: one floats in the open sky gap (a flip is the only way to it) and one stands on a rock over
 // the void (a bridge is the only way to it).
+// v3 makes those trees load-bearing: plantFruits() hangs 1–2 glowing amber glowfruit from every trunk,
+// finite storm fuel the player collects on foot (+20 s each), so the v2 scenery now feeds the new clock.
 import { CONFIG } from './config.js';
 import { B } from './blocks.js';
 import { hash3, fbm2, makeRng, randRange } from './random.js';
@@ -26,6 +28,7 @@ export class World {
     this.spawn = { x: 0, y: 0, z: 0, yaw: 0 };
     this.caveMouth = null;
     this.trees = [];
+    this.fruits = [];
     this.pond = null;
     this.bridge = null;
     this.keepClear = [];
@@ -435,6 +438,7 @@ export class World {
 
     this.plantPond();
     this.growTrees();
+    this.plantFruits();
     this.scatterShrubs();
     this.raiseBoulders();
     this.dressCeiling();
@@ -527,6 +531,26 @@ export class World {
       planted++;
     }
     this.treeCount = planted;
+  }
+
+  // v3: one or two glowfruit hang off each tree trunk, low enough to walk into. Finite — nothing here
+  // respawns inside a run, so shards stay the main fuel and the player has to keep moving.
+  plantFruits() {
+    const rng = makeRng(this.seed ^ 0x3f9a21);
+    for (const t of this.trees) {
+      const n = 1 + (rng() < 0.45 ? 1 : 0);
+      for (let k = 0; k < n; k++) {
+        const a = randRange(rng, 0, Math.PI * 2);
+        this.fruits.push({
+          x: t.x + 0.5 + Math.cos(a) * 0.88,
+          y: t.top + 1.45 + k * 0.34,
+          z: t.z + 0.5 + Math.sin(a) * 0.88,
+          tree: t.x + ',' + t.z,
+          taken: false,
+        });
+      }
+    }
+    this.fruitCount = this.fruits.length;
   }
 
   // Low bushes and the odd glowflower, scattered over the green isle's slopes.
@@ -642,5 +666,6 @@ export class World {
   reset() {
     this.data.set(this.initial);
     for (const s of this.shards) s.taken = false;
+    for (const f of this.fruits) f.taken = false;
   }
 }

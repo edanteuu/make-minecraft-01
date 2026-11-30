@@ -2,6 +2,8 @@
 // and shaped noise. Break and place give a soft wooden thock, shards chime, the flip whooshes, the void
 // stings low, the beacon answers with a rising jingle and the last life gets a short, sour fall.
 // v2 adds best(): a small four-note flourish for a run that beats the record in localStorage.
+// v3 adds the storm's voice: thunder() for the 1:00 warning and the strike, and fruit() — a soft, lower
+// chime than a shard, so the two kinds of storm fuel never sound alike.
 export class Sound {
   constructor() {
     this.ctx = null;
@@ -118,6 +120,20 @@ export class Sound {
     const notes = [1047, 1319, 1568, 2093];
     notes.forEach((f, i) => this.tone({ freq: f, dur: 0.42, type: 'triangle', gain: 0.1, delay: 0.18 + i * 0.09 }));
     this.tone({ freq: 523, dur: 0.9, type: 'sine', gain: 0.06, delay: 0.22 });
+  }
+
+  // Glowfruit: a soft amber two-note, lower than shard() so fuel and shard never sound alike.
+  fruit() {
+    this.tone({ freq: 523, dur: 0.28, type: 'sine', gain: 0.11 });
+    this.tone({ freq: 659, dur: 0.34, type: 'sine', gain: 0.09, delay: 0.08 });
+    this.tone({ freq: 330, dur: 0.4, type: 'triangle', gain: 0.05, delay: 0.04 });
+  }
+
+  // The storm: a crack, then a long low rumble. Used at the 1:00 warning and when the clock hits 0:00.
+  thunder() {
+    this.noise({ dur: 0.28, gain: 0.3, freq: 1500, q: 0.7, slide: -1100 });
+    this.noise({ dur: 1.5, gain: 0.2, freq: 260, q: 0.5, slide: -160, delay: 0.05 });
+    this.tone({ freq: 72, dur: 1.4, type: 'sine', gain: 0.16, slide: -30, delay: 0.04 });
   }
 
   lose() {

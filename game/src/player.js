@@ -2,6 +2,7 @@
 // so the same collision code walks the green isle's floor and the inverted isle's ceiling without a
 // special case. Also here: the void check, step-up, turnpads and shard pickup — and a 'land' event
 // carrying the impact speed, so a hard arrival gets its own thud.
+// v3 adds glowfruit pickup on the same walking-into-it path as a shard, reported as a 'fruit' event.
 import { CONFIG } from './config.js';
 import { B } from './blocks.js';
 
@@ -280,6 +281,16 @@ export class Player {
       if (d < CONFIG.pickupRange) {
         shard.taken = true;
         events.push({ type: 'shard', shard });
+      }
+    }
+
+    // --- glowfruit: walked into, never mined; finite fuel for the storm clock ----------------------
+    for (const fruit of this.world.fruits) {
+      if (fruit.taken) continue;
+      const d = Math.hypot(fruit.x - eye.x, fruit.y - eye.y, fruit.z - eye.z);
+      if (d < CONFIG.pickupRange) {
+        fruit.taken = true;
+        events.push({ type: 'fruit', fruit });
       }
     }
 

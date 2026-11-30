@@ -2,7 +2,8 @@
 // dedicated headless Chrome profile, drives the page over the DevTools protocol, waits for the staged
 // scene's window.__shotReady, and writes each frame as a JPEG into screenshots/. Not part of the entry.
 // v2 prints the staged camera and the shard list beside each frame, and warns when a frame is over the
-// gate's 256 KiB limit, so a re-staged shot can be checked without opening the image.
+// gate's 256 KiB limit, so a re-staged shot can be checked without opening the image. v3 also prints the
+// storm clock and fruit count, so the cover/play/flip scenes can be confirmed without opening them.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -130,6 +131,12 @@ async function main() {
         cam: window.__game ? [__game.renderer.camera.position.x.toFixed(1), __game.renderer.camera.position.y.toFixed(1), __game.renderer.camera.position.z.toFixed(1)] : null,
         player: window.__game ? [__game.player.pos.x.toFixed(1), __game.player.pos.y.toFixed(1), __game.player.pos.z.toFixed(1)] : null,
         shards: window.__game ? __game.world.shards.map((s) => s.isle + (s.taken ? '(t)' : '') + '@' + s.x.toFixed(0) + ',' + s.y.toFixed(0) + ',' + s.z.toFixed(0)) : null,
+        storm: window.__game ? +__game.storm.time.toFixed(1) : null,
+        fruits: window.__game ? __game.world.fruits.length : null,
+        tree: window.__game?.shotTree || null,
+        shownFruit: window.__game?.shotTree ? __game.world.fruits.filter((f) => f.tree === __game.shotTree.x + ',' + __game.shotTree.z).map((f) => [f.x.toFixed(1), f.y.toFixed(1), f.z.toFixed(1), f.taken]) : null,
+        fruitMeshes: window.__game?.renderer?.fruitMeshes?.length ?? null,
+        fruitNdc: window.__game?.shotTree ? (() => { const f = __game.world.fruits.find((f) => f.tree === __game.shotTree.x + ',' + __game.shotTree.z); if (!f) return null; const v = new THREE.Vector3(f.x, f.y, f.z).project(__game.renderer.camera); return [v.x.toFixed(2), v.y.toFixed(2), v.z.toFixed(3)]; })() : null,
         err: window.__lastError || null})`,
       returnByValue: true,
     });
