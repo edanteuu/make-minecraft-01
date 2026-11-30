@@ -1,50 +1,87 @@
-// Entry point for the make.fun grader (Node 22, standard library only, no network).
-//
-// The game itself is plain static files: game/index.html and the ES modules beside it, with Three.js
-// vendored as one minified file under game/vendor. This program does the hand-in: it copies game/ and
-// screenshots/ into the output directory (MAKEFUN_OUTPUT_DIR when run outside the grader, /output
-// inside it) and writes dossier.json with buildDossier from the kit's vendor/makefun-game.ts, using the
-// scorer's own size limits. Running it twice writes the same bytes both times. v2 also reports each
-// screenshot's size against the 256 KiB cap, so an oversized frame is caught before the hand-in. v3
-// copies the new game/src/storm.js with the rest of game/, so the dossier lists the storm as source.
+/**
+ * Hand-in program for "Upfall Isles".
+ *
+ * The game is a plain static site (one HTML page plus ES modules, with Three.js vendored),
+ * so handing it in means staging those files next to a generated dossier:
+ *
+ *   1. pick the output directory (MAKEFUN_OUTPUT_DIR, or /output),
+ *   2. copy game/ and screenshots/ there,
+ *   3. build dossier.json with buildDossier from the kit's vendor helper,
+ *   4. print a short report, including every screenshot and its size.
+ *
+ * Everything here is clock-, randomness- and network-free: a second run writes the same bytes.
+ * Standard library only, runnable with Node 22.
+ */
 
 import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const repoRoot = fileURLToPath(new URL('.', import.meta.url));
+// The dossier limits this hand-in is held to.
+const DOSSIER_TEXT_MAX_BYTES = 163_840;
+const SCREENSHOT_MAX_COUNT = 4;
+const SCREENSHOT_MAX_BYTES = 262_144;
+const GAME_MAX_FILES = 993;
+const GAME_MAX_BYTES = 50_331_648;
+const GAME_PATH_MAX_BYTES = 1_000;
+
+const GAME_NAME = 'Upfall Isles';
+
+/** The repository root: this file sits at the top of the repo, whatever the working directory is. */
+const repoRoot = dirname(fileURLToPath(import.meta.url));
+
 const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-const gameSrc = join(repoRoot, 'game');
-const shotsSrc = join(repoRoot, 'screenshots');
-
-mkdirSync(outputDir, { recursive: true });
-
-cpSync(gameSrc, join(outputDir, 'game'), { recursive: true });
-mkdirSync(join(outputDir, 'screenshots'), { recursive: true });
-if (existsSync(shotsSrc)) {
-  cpSync(shotsSrc, join(outputDir, 'screenshots'), { recursive: true });
+/** Fails loudly (with Node's own error) if a tree cannot be copied. */
+function copyTree(from: string, to: string): void {
+  mkdirSync(to, { recursive: true });
+  cpSync(from, to, { recursive: true });
 }
 
-// The caps the sealed scorer checks against: dossier text length, 4 screenshots of at most 256 KiB,
-// 993 game files and 48 MiB of them, and 1000 bytes for any path under game/.
-const dossier = buildDossier(outputDir, {
-  text_max_bytes: 163840,
-  screenshots: { max: 4, max_bytes: 262144 },
-  game_max_files: 993,
-  game_max_bytes: 50331648,
-  game_path_max_bytes: 1000,
-});
+function main(): void {
+  // 1. Stage the output directory itself.
+  mkdirSync(outputDir, { recursive: true });
 
-const dossierPath = join(outputDir, 'dossier.json');
-writeFileSync(dossierPath, dossier);
+  // 2. The game: the whole folder, so new sources are picked up without touching this script.
+  copyTree(join(repoRoot, 'game'), join(outputDir, 'game'));
 
-console.log(`Upfall Isles v3 handed in: ${outputDir}`);
-console.log(`  dossier.json ${statSync(dossierPath).size} bytes`);
+  // 3. The screenshots: optional, since a checkout may not carry them.
+  const shotsIn = join(repoRoot, 'screenshots');
+  const shotsOut = join(outputDir, 'screenshots');
+  const hasShots = existsSync(shotsIn);
+  if (hasShots) {
+    copyTree(shotsIn, shotsOut);
+  }
 
-// The gate's screenshot caps, checked here so a bad frame never reaches the hand-in.
-for (const name of readdirSync(join(outputDir, 'screenshots')).sort()) {
-  const size = statSync(join(outputDir, 'screenshots', name)).size;
-  console.log(`  screenshot ${name} ${size} bytes${size > 262144 ? '  OVER THE 256 KiB CAP' : ''}`);
+  // 4. The dossier, built from what was just staged.
+  const dossier = buildDossier(outputDir, {
+    text_max_bytes: DOSSIER_TEXT_MAX_BYTES,
+    screenshots: { max: SCREENSHOT_MAX_COUNT, max_bytes: SCREENSHOT_MAX_BYTES },
+    game_max_files: GAME_MAX_FILES,
+    game_max_bytes: GAME_MAX_BYTES,
+    game_path_max_bytes: GAME_PATH_MAX_BYTES,
+  });
+  writeFileSync(join(outputDir, 'dossier.json'), dossier);
+
+  // 5. Report.
+  console.log(`${GAME_NAME} hand-in written to ${outputDir}`);
+  console.log(`dossier.json: ${dossier.length} bytes`);
+
+  if (!hasShots) {
+    console.log('screenshots: none in the repository, skipped');
+    return;
+  }
+
+  const names = readdirSync(shotsOut).sort();
+  for (const name of names) {
+    const full = join(shotsOut, name);
+    if (!statSync(full).isFile()) continue;
+    const bytes = statSync(full).size;
+    const flag = bytes > SCREENSHOT_MAX_BYTES ? `  <-- over the ${SCREENSHOT_MAX_BYTES}-byte cap` : '';
+    console.log(`screenshots/${name}: ${bytes} bytes${flag}`);
+  }
 }
+
+main();
